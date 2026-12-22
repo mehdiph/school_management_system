@@ -8,12 +8,9 @@ branches and changes only items wholly inside them (D23). Secrets show as
 click that is written to the admin history (D15).
 """
 
-from dataclasses import dataclass
 from datetime import timedelta
-from io import BytesIO
 from urllib.parse import urlsplit
 
-from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin import helpers
 from django.core.exceptions import PermissionDenied
@@ -21,7 +18,7 @@ from django.core.paginator import Paginator
 from django.db.models import CharField, Count, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Concat
 from django.forms import BaseInlineFormSet, CheckboxSelectMultiple
-from django.http import Http404, HttpResponse, HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, resolve, reverse
 from django.utils import timezone
@@ -30,50 +27,33 @@ from django.utils.html import format_html
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
-from openpyxl import Workbook
-from openpyxl.styles import Font
-from openpyxl.utils import get_column_letter
 
 from core.moments import to_utc, utc_now
 from core.services import access
-from core.spreadsheet import FileRejected, normalize
+from core.spreadsheet import normalize
 from core.templatetags.jalali_tags import fa_digits, jalali_datetime
 from school.models import Branch, Grade
 from student.models.student_enrollment import StudentEnrollment
 from student.models.student_profile import StudentProfile
 
-from . import audience, changes, crypto, importer, series as series_sync, services
+from . import audience, changes, crypto, importer, reports, series as series_sync, services
 from .pickers import URL_NAME as STUDENT_AUTOCOMPLETE, StudentAutocompleteView, StudentPicker, StudentsPicker
 from .forms import (
-    AccessImportForm, AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm, OnlineSeriesAdminForm,
+    AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm, OnlineSeriesAdminForm,
     StudentGroupAdminForm,
 )
-from .import_template import build_template, write_text_cell
-from .models import Announcement, AnnouncementAck, OnlineEvent, OnlineEventAccess, OnlineEventOpen, OnlinePlatform, OnlineSeries, StudentGroup
+from .import_template import build_template
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
 from .models.access import owner_field
 from .models.open import OPEN_REPORT_PERMISSION
 
-IMPORT_SESSION_KEY = "online_classes_access_import"
 MASK = importer.MASK
 SECRET_PERMISSION = "online_classes.view_access_secret"
 ADD_ROW_PERMISSION = "online_classes.add_onlineeventaccess"
-STUDENTS_PER_PAGE = 100
 
 
 def _mask(value):
     return MASK if value else "—"
-
-
-def _stored(row):
-    """What an access row holds, by name only («لینک، رمز»), never a value."""
-
-    names = [
-        ("لینک", row.url_encrypted),
-        ("نام کاربری", row.username),
-        ("رمز", row.password_encrypted),
-        ("کد", row.access_code_encrypted),
-    ]
-    return "، ".join(label for label, value in names if value) or "—"
 
 
 # ----------------------------------------------------------------------
@@ -181,36 +161,8 @@ class StampsMixin:
         return jalali_datetime(obj.updated_at) if obj.pk else "—"
 
 
-@dataclass
-class Tracking:
-    """
-    A per-student report on an item's audience (Phase 2, D14, D15): who opened
-    an event's link, who acknowledged a banner. Branch-scoped like the rest of
-    the list page; shown to superusers and to staff with ``view_open_report``.
-    """
-
-    rows: object                 # the item's rows: a queryset with ``student``
-    done_label: str              # «باز کرده»
-    not_done_label: str          # «باز نکرده»
-    fields: tuple                # ((field, column label), ...): first is set on every row
-    note: str = ""
-    slug: str = "opens"
-
-    @property
-    def field_names(self):
-        return tuple(name for name, _ in self.fields)
-
-
 def may_see_tracking(request):
     return request.user.is_superuser or request.user.has_perm(OPEN_REPORT_PERMISSION)
-
-
-def _tracked_cell(value):
-    if value is None:
-        return ""
-    if isinstance(value, int):
-        return fa_digits(value)
-    return jalali_datetime(value)
 
 
 class AudienceAdminMixin(StampsMixin):
@@ -265,10 +217,7 @@ class AudienceAdminMixin(StampsMixin):
         return RequestForm
 
     def save_model(self, request, obj, form, change):
-        if not change:
-            obj.created_by = request.user
-        obj.updated_by = request.user
-        super().save_model(request, obj, form, change)
+        services.save_item(obj, request.user)
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
@@ -346,126 +295,33 @@ class AudienceAdminMixin(StampsMixin):
             raise PermissionDenied
 
         event = self.report_event(item)
-        tracking = self.report_tracking(request, item)
-        tracked = tracking.rows if tracking else None
-        branch_ids = self.scope_branch_ids(request)
-        counts = audience.breakdown(item, branch_ids, event, tracked=tracked)
-        enrollments = audience.students(
-            item, branch_ids, event, tracked=tracked, tracked_fields=tracking.field_names if tracking else ()
-        ).select_related("student__user", "school_class__grade", "school_class__branch")
+        students = reports.StudentList(
+            item, request.GET, event=event, tracking=self.report_tracking(request, item),
+            branch_ids=self.scope_branch_ids(request),
+        )
+        if students.tracking and request.GET.get("export") == "xlsx":
+            return students.export()
 
-        query = normalize(request.GET.get("q", ""))
-        for bit in query.split():
-            enrollments = enrollments.filter(
-                Q(student__user__first_name__icontains=bit)
-                | Q(student__user__last_name__icontains=bit)
-                | Q(student__student_code__icontains=bit)
-                | Q(student__user__national_code__icontains=bit)
-            )
-        class_id = request.GET.get("class", "")
-        if class_id.isdigit() and int(class_id) in {row.class_id for row in counts.classes}:
-            enrollments = enrollments.filter(school_class_id=int(class_id))
-        else:
-            class_id = ""
-        access_filter = request.GET.get("access", "") if event is not None else ""
-        if access_filter == "with":
-            enrollments = enrollments.filter(access_id__isnull=False)
-        elif access_filter == "without":
-            enrollments = enrollments.filter(access_id__isnull=True)
-        else:
-            access_filter = ""
-        tracked_filter = request.GET.get("tracked", "") if tracking else ""
-        if tracked_filter in ("done", "not"):
-            first = f"tracked_{tracking.field_names[0]}"
-            enrollments = enrollments.filter(**{f"{first}__isnull": tracked_filter == "not"})
-        else:
-            tracked_filter = ""
-
-        if tracking and request.GET.get("export") == "xlsx":
-            return self.tracking_export(item, tracking, enrollments)
-
-        page = Paginator(enrollments, STUDENTS_PER_PAGE).get_page(request.GET.get("p"))
         here = request.get_full_path()
         may_change = self.has_change_permission(request, item)
-        rows_by_id = {}
-        if event is not None:
-            ids = [enrollment.access_id for enrollment in page if enrollment.access_id]
-            rows_by_id = OnlineEventAccess.objects.in_bulk(ids)
         can_add = event is not None and may_change and request.user.has_perm(ADD_ROW_PERMISSION)
 
-        lines = []
-        for enrollment in page:
-            row = rows_by_id.get(getattr(enrollment, "access_id", None))
-            line = {"enrollment": enrollment, "row": row, "stored": _stored(row) if row else ""}
-            if tracking:
-                line["tracked"] = [_tracked_cell(getattr(enrollment, f"tracked_{name}")) for name in tracking.field_names]
-            if row is not None and may_change:
-                line["row_url"] = reverse("admin:online_classes_onlineeventaccess_change", args=[row.pk]) + "?" + urlencode({"next": here})
-            elif event is not None and row is None and can_add:
-                line["add_url"] = reverse("admin:online_classes_onlineeventaccess_add") + "?" + urlencode(
-                    {owner_field(item): item.pk, "student": enrollment.student_id, "next": here}
-                )
-            lines.append(line)
+        def row_url(row):
+            return reverse("admin:online_classes_onlineeventaccess_change", args=[row.pk]) + "?" + urlencode({"next": here})
 
-        filters = {
-            key: value
-            for key, value in (("q", query), ("class", class_id), ("access", access_filter), ("tracked", tracked_filter))
-            if value
-        }
-
-        def page_url(number):
-            return "?" + urlencode({**filters, "p": number})
+        def add_url(enrollment):
+            return reverse("admin:online_classes_onlineeventaccess_add") + "?" + urlencode(
+                {owner_field(item): item.pk, "student": enrollment.student_id, "next": here}
+            )
 
         return render(request, "admin/online_classes/audience_students.html", {
             **self.admin_site.each_context(request),
+            **students.context(row_url=row_url if may_change else None, add_url=add_url if can_add else None),
             "opts": self.opts,
             "title": f"دانش‌آموزان مخاطب: {item}",
-            "item": item,
-            "event": event,
-            "counts": counts,
-            "scoped": branch_ids is not None,
-            "lines": lines,
-            "page": page,
-            "previous_url": page_url(page.previous_page_number()) if page.has_previous() else "",
-            "next_url": page_url(page.next_page_number()) if page.has_next() else "",
-            "query": query,
-            "class_id": class_id,
-            "access_filter": access_filter,
-            "tracking": tracking,
-            "tracked_filter": tracked_filter,
-            "export_url": "?" + urlencode({**filters, "export": "xlsx"}) if tracking else "",
+            "scoped": not request.user.is_superuser,
             "change_url": reverse(f"admin:{self.opts.app_label}_{self.opts.model_name}_change", args=[item.pk]),
         })
-
-    def tracking_export(self, item, tracking, enrollments):
-        """«خروجی اکسل»: the list's current filters, every page; names and codes only as text cells."""
-
-        workbook = Workbook()
-        sheet = workbook.active
-        sheet.title = tracking.done_label
-        sheet.sheet_view.rightToLeft = True
-        header = ["نام دانش‌آموز", "کد دانش‌آموزی", "کد ملی", "کلاس", *[label for _, label in tracking.fields]]
-        for column, title in enumerate(header, start=1):
-            sheet.cell(row=1, column=column, value=title).font = Font(bold=True)
-            sheet.column_dimensions[get_column_letter(column)].width = 22
-        for number, enrollment in enumerate(enrollments.iterator(chunk_size=500), start=2):
-            student, school_class = enrollment.student, enrollment.school_class
-            cells = [
-                student.user.get_full_name(), student.student_code or "", student.user.national_code or "",
-                f"{school_class.grade.name} {school_class.section} · {school_class.branch.name}",
-                *[_tracked_cell(getattr(enrollment, f"tracked_{name}")) for name in tracking.field_names],
-            ]
-            for column, value in enumerate(cells, start=1):
-                write_text_cell(sheet, number, column, value)
-        if tracking.note:
-            sheet.cell(row=sheet.max_row + 2, column=1, value=tracking.note)
-        buffer = BytesIO()
-        workbook.save(buffer)
-        response = HttpResponse(
-            buffer.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        )
-        response["Content-Disposition"] = f'attachment; filename="online-{tracking.slug}-{self.opts.model_name}-{item.pk}.xlsx"'
-        return response
 
     @admin.display(description="مخاطبان")
     def audience_summary(self, obj):
@@ -620,7 +476,7 @@ class StudentGroupAdmin(admin.ModelAdmin):
                 | Q(student_code__icontains=bit)
                 | Q(user__national_code__icontains=bit)
             )
-        page = Paginator(members, STUDENTS_PER_PAGE).get_page(request.GET.get("p"))
+        page = Paginator(members, reports.STUDENTS_PER_PAGE).get_page(request.GET.get("p"))
 
         def page_url(number):
             return "?" + urlencode({**({"q": query} if query else {}), "p": number})
@@ -716,7 +572,7 @@ class OnlineEventAccessInline(AccessFormMixin, admin.TabularInline):
 
     @admin.display(description="ثبت‌شده")
     def stored(self, obj):
-        return _stored(obj) if obj.pk else "—"
+        return reports.stored_summary(obj) if obj.pk else "—"
 
     @admin.display(description="نمایش")
     def reveal_link(self, obj):
@@ -964,12 +820,7 @@ class AccessImportMixin:
 
     def import_template_view(self, request, pk):
         event = self._import_event(request, pk)
-        response = HttpResponse(
-            build_template(event),
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
-        response["Content-Disposition"] = f'attachment; filename="online-access-{self.opts.model_name}-{event.pk}.xlsx"'
-        return response
+        return reports.xlsx_response(build_template(event), f"online-access-{self.opts.model_name}-{event.pk}.xlsx")
 
     def import_view(self, request, pk):
         """
@@ -979,60 +830,21 @@ class AccessImportMixin:
         """
 
         event = self._import_event(request, pk)
-        form = AccessImportForm(request.POST or None, request.FILES or None)
-        context = {
+        step = importer.handle(request, event)
+        if step.saved:
+            created, updated = step.saved
+            self.message_user(request, importer.saved_message(created, updated), messages.SUCCESS)
+            return redirect(self.access_url("change", event))
+        return render(request, "admin/online_classes/onlineevent/access_import.html", {
             **self.admin_site.each_context(request),
+            **step.context(),
             "opts": self.opts,
             "title": f"ورود اطلاعات شخصی از اکسل: {event.title}",
             "event": event,
             "change_url": self.access_url("change", event),
             "import_url": self.access_url("access_import", event),
             "template_url": self.access_url("access_template", event),
-            "form": form,
-            "columns": importer.COLUMNS,
-            "max_rows": settings.ONLINE_ACCESS_IMPORT_MAX_ROWS,
-        }
-        template = "admin/online_classes/onlineevent/access_import.html"
-
-        if request.method != "POST":
-            request.session.pop(IMPORT_SESSION_KEY, None)
-            return render(request, template, context)
-
-        try:
-            if "confirm" in request.POST:
-                stored = importer.unseal(request.session.get(IMPORT_SESSION_KEY), event, request.user)
-                if stored is None:
-                    request.session.pop(IMPORT_SESSION_KEY, None)
-                    context["file_error"] = "پیش‌نمایش منقضی شده یا پیدا نشد؛ فایل را دوباره بفرستید."
-                    return render(request, template, context)
-                rows, filename = stored
-                plan = importer.validate(rows, event, request.user)
-                context["filename"] = filename
-                if plan.is_valid:
-                    created, updated = services.save_access_import(plan, user=request.user)
-                    request.session.pop(IMPORT_SESSION_KEY, None)
-                    self.message_user(
-                        request,
-                        f"{fa_digits(created)} ردیف تازه ثبت و {fa_digits(updated)} ردیف بروزرسانی شد. "
-                        "فایل اکسل را پاک کنید؛ رمزها در آن هستند.",
-                        messages.SUCCESS,
-                    )
-                    return redirect(self.access_url("change", event))
-            elif form.is_valid():
-                upload = form.cleaned_data["file"]
-                rows = importer.read_rows(upload)
-                plan = importer.validate(rows, event, request.user)
-                request.session[IMPORT_SESSION_KEY] = importer.seal(event, request.user, rows, upload.name)
-                context["filename"] = upload.name
-            else:
-                return render(request, template, context)
-        except FileRejected as error:
-            context["file_error"] = str(error)
-            return render(request, template, context)
-
-        context["plan"] = plan
-        return render(request, template, context)
-
+        })
 
 
 # ----------------------------------------------------------------------
@@ -1106,15 +918,7 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
         return obj if obj.access_mode == OnlineEvent.AccessMode.PERSONAL else None
 
     def tracking_for(self, obj):
-        if obj.access_mode == OnlineEvent.AccessMode.INFO:
-            return None
-        return Tracking(
-            rows=OnlineEventOpen.objects.filter(event=obj),
-            done_label="باز کرده",
-            not_done_label="باز نکرده",
-            fields=(("first_opened_at", "اولین باز کردن"), ("last_opened_at", "آخرین باز کردن"), ("count", "تعداد")),
-            note="باز کردن لینک به معنی حضور در کلاس نیست.",
-        )
+        return reports.event_tracking(obj)
 
     def save_model(self, request, obj, form, change):
         # An occurrence edited on its own leaves its series (D2); a status set by hand leaves the calendar (D5).
@@ -1125,10 +929,8 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
             if changed & {"status", "status_note"}:
                 obj.status_by_hand = True
                 obj.closure = None
-        before = changes.snapshot(OnlineEvent.objects.get(pk=obj.pk)) if change else None
-        super().save_model(request, obj, form, change)
-        # The change log (D9); the urgent offer reads it once the audience is saved (D12).
-        form.changed_kinds = changes.record(obj, before, user=request.user) if before is not None else []
+        # Writes the change log (D9); the urgent offer reads it once the audience is saved (D12).
+        form.changed_kinds = services.save_event(obj, request.user)
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = super().get_fieldsets(request, obj)
@@ -1474,15 +1276,7 @@ class AnnouncementAdmin(AudienceAdminMixin, admin.ModelAdmin):
         return super().has_delete_permission(request, obj) and self.owns(request, obj)
 
     def tracking_for(self, obj):
-        if not obj.requires_ack:
-            return None
-        return Tracking(
-            rows=AnnouncementAck.objects.filter(announcement=obj),
-            done_label="تأیید کرده",
-            not_done_label="تأیید نکرده",
-            fields=(("acknowledged_at", "زمان تأیید"),),
-            slug="acks",
-        )
+        return reports.announcement_tracking(obj)
 
     def get_changeform_initial_data(self, request):
         """``?from_event=<id>``: a copy of the event's title, dates and audience (D22)."""

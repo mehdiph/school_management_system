@@ -26,10 +26,11 @@ from django.core.exceptions import ValidationError
 from core import spreadsheet
 from core.services import access
 from core.spreadsheet import FileRejected, normalize
+from core.templatetags.jalali_tags import fa_digits
 from student.models.student_enrollment import StudentEnrollment
 from student.models.student_profile import StudentProfile
 
-from . import audience, crypto
+from . import audience, crypto, services
 from .models import OnlineEventAccess
 from .models.access import owner_field
 from .validators import clean_url, validate_https_url
@@ -46,6 +47,7 @@ NOTE = "توضیح"
 COLUMNS = [STUDENT_CODE, NATIONAL_CODE, NAME, URL, USERNAME, PASSWORD, ACCESS_CODE, NOTE]
 
 MASK = "••••••"
+SESSION_KEY = "online_classes_access_import"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 PREVIEW_SECONDS = 30 * 60
 
@@ -265,3 +267,74 @@ def validate(raw_rows, event, acting_user):
     if not rows:
         raise FileRejected("فایل هیچ ردیفی با اطلاعات ورود ندارد.")
     return ImportPlan(event=event, rows=rows, skipped=skipped)
+
+
+# ----------------------------------------------------------------------
+# The page: upload -> preview -> confirm (the admin's and the panels')
+# ----------------------------------------------------------------------
+
+@dataclass
+class ImportStep:
+    """Where the import page is: its form, a preview to confirm, a file error, or ``saved`` counts."""
+
+    form: object
+    plan: ImportPlan = None
+    filename: str = ""
+    file_error: str = ""
+    saved: tuple = None         # (created, updated)
+
+    def context(self):
+        return {
+            "form": self.form,
+            "plan": self.plan,
+            "filename": self.filename,
+            "file_error": self.file_error,
+            "columns": COLUMNS,
+            "max_rows": settings.ONLINE_ACCESS_IMPORT_MAX_ROWS,
+        }
+
+
+def saved_message(created, updated):
+    return (
+        f"{fa_digits(created)} ردیف تازه ثبت و {fa_digits(updated)} ردیف بروزرسانی شد. "
+        "فایل اکسل را پاک کنید؛ رمزها در آن هستند."
+    )
+
+
+def handle(request, event):
+    """
+    POST a file -> preview of every row, passwords masked (the cells are kept
+    in the session only as an encrypted, expiring token); POST ``confirm`` ->
+    the cells are validated again and, if every row is valid, saved at once.
+    The caller has already checked that ``request.user`` may import into ``event``.
+    """
+
+    from .forms import AccessImportForm
+
+    step = ImportStep(form=AccessImportForm(request.POST or None, request.FILES or None))
+    if request.method != "POST":
+        request.session.pop(SESSION_KEY, None)
+        return step
+
+    try:
+        if "confirm" in request.POST:
+            stored = unseal(request.session.get(SESSION_KEY), event, request.user)
+            if stored is None:
+                request.session.pop(SESSION_KEY, None)
+                step.file_error = "پیش‌نمایش منقضی شده یا پیدا نشد؛ فایل را دوباره بفرستید."
+                return step
+            rows, step.filename = stored
+            step.plan = validate(rows, event, request.user)
+            if step.plan.is_valid:
+                step.saved = services.save_access_import(step.plan, user=request.user)
+                request.session.pop(SESSION_KEY, None)
+        elif step.form.is_valid():
+            upload = step.form.cleaned_data["file"]
+            rows = read_rows(upload)
+            step.plan = validate(rows, event, request.user)
+            request.session[SESSION_KEY] = seal(event, request.user, rows, upload.name)
+            step.filename = upload.name
+    except FileRejected as error:
+        step.plan = None
+        step.file_error = str(error)
+    return step

@@ -138,12 +138,17 @@ def reached_enrollments(item):
 # The admin's summary and lists: aggregated in the database, scoped (D1)
 # ----------------------------------------------------------------------
 
-def _scoped(item, branch_ids):
-    """``reached_enrollments`` limited to ``branch_ids``; ``None`` means every branch (a superuser)."""
+def _scoped(item, branch_ids, class_ids=None):
+    """
+    ``reached_enrollments`` limited to ``branch_ids`` and ``class_ids`` (a panel's
+    classes); ``None`` means no limit (every branch: a superuser).
+    """
 
     enrollments = reached_enrollments(item)
     if branch_ids is not None:
         enrollments = enrollments.filter(school_class__branch__in=branch_ids)
+    if class_ids is not None:
+        enrollments = enrollments.filter(school_class__in=class_ids)
     return enrollments
 
 
@@ -200,7 +205,7 @@ class Breakdown:
         return self.total - self.done
 
 
-def breakdown(item, branch_ids=None, event=None, tracked=None):
+def breakdown(item, branch_ids=None, event=None, tracked=None, class_ids=None):
     """
     One aggregate query, whatever the audience size. ``event``: a personal
     event or series, to count who has no access row (an occurrence counts its
@@ -215,7 +220,7 @@ def breakdown(item, branch_ids=None, event=None, tracked=None):
     if tracked is not None:
         counts["done"] = Count("pk", filter=Q(Exists(tracked.filter(student=OuterRef("student_id")))))
     rows = (
-        _scoped(item, branch_ids)
+        _scoped(item, branch_ids, class_ids)
         .order_by()
         .values(
             "school_class_id", "school_class__grade__name", "school_class__grade__level", "school_class__section",
@@ -245,7 +250,7 @@ def breakdown(item, branch_ids=None, event=None, tracked=None):
     )
 
 
-def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=()):
+def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=(), class_ids=None):
     """
     The list page's enrolments, ordered by class and name. With ``event``, each
     carries ``access_id`` (its row, or ``None``), so a page costs no query per
@@ -253,7 +258,7 @@ def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=())
     ``tracked_<field>`` for every one of ``tracked_fields``, ``None`` without a row.
     """
 
-    enrollments = _scoped(item, branch_ids).order_by(
+    enrollments = _scoped(item, branch_ids, class_ids).order_by(
         "school_class__grade__level", "school_class__section", "school_class__branch__order",
         "student__user__last_name", "student__user__first_name", "pk",
     )

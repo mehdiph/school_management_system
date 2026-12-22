@@ -10,6 +10,23 @@ from .models import AnnouncementAck, AnnouncementDismissal, OnlineEvent, OnlineE
 COPY_SUFFIX = " (کپی)"
 
 
+def save_item(item, user):
+    """Saves an event, series or announcement with who made it and who changed it last."""
+
+    if item._state.adding:
+        item.created_by = user
+    item.updated_by = user
+    item.save()
+
+
+def save_event(event, user):
+    """``save_item``, with the change log of an existing event (D9). Returns the kinds that changed."""
+
+    before = None if event._state.adding else changes.snapshot(OnlineEvent.objects.get(pk=event.pk))
+    save_item(event, user)
+    return changes.record(event, before, user=user) if before is not None else []
+
+
 @transaction.atomic
 def duplicate_event(event, user=None):
     """
