@@ -82,7 +82,7 @@ class StudentListPageTests(PanelPageBase, TestCase):
         self.assertNotContains(self.client.get(self.page_url), "برگرداندن")
 
     def test_only_a_student_of_the_audience_can_be_excluded(self):
-        for student in (self.student_a2, self.student_b1, 10**9, "", "x", "-1"):
+        for student in (self.student_a2, self.student_b1, 10**9, 10**30, "", "x", "-1"):
             with self.subTest(student=student):
                 self.assertEqual(self.post(student).status_code, 404)
         self.assertFalse(self.event.excluded_students.exists())

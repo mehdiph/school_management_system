@@ -25,6 +25,8 @@ from .manage_forms import AccessForm, AnnouncementForm, EventForm
 from .models import Announcement, OnlineEvent, OnlineEventAccess
 
 ITEMS_PER_PAGE = 20
+#: A longer posted id can't be a row's, and SQLite refuses to compare it.
+MAX_ID_DIGITS = 18
 
 #: Each shell's own class names, so one set of templates looks like the panel it is in.
 UI = {
@@ -205,7 +207,7 @@ def exclude(request, kind, pk):
     item = _own(request, kind, pk)
     change = {"exclude": services.exclude_student, "restore": services.restore_student}.get(request.POST.get("action"))
     student = request.POST.get("student", "")
-    if change is None or not student.isdecimal() or not change(item, int(student)):
+    if change is None or not student.isdecimal() or len(student) > MAX_ID_DIGITS or not change(item, int(student)):
         raise Http404
     messages.success(request, "تغییر مخاطبان ذخیره شد.")
     return redirect(f"{kind.url('_students', item.pk)}?{request.GET.urlencode()}")

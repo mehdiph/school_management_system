@@ -8,7 +8,9 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import Permission
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from accounts.models import User
@@ -111,6 +113,17 @@ class AccessMatrixTests(PanelPageBase, TestCase):
                         response = getattr(self.client, method)(url(name, *args))
                         self.assertEqual(response.status_code, 302)
                         self.assertNotIn("/online/manage/", response["Location"].split("?")[0])
+
+    def test_absurd_ids_are_404(self):
+        self.login(self.teacher)
+        for name, args in self.targets().items():
+            with self.subTest(name):
+                self.assertIn(self.client.get(url(name, *[10**30 for _ in args])).status_code, (404, 405))
+        for name in self.REPORTS:
+            self.assertEqual(self.client.get(url(name, 10**30)).status_code, 404)
+        for field in ("class_subject", "platform"):
+            response = self.client.post(url("event_add"), self.event_data(**{field: 10**30}))
+            self.assertIn(field, response.context["form"].errors)
 
     def test_the_author_opens_them(self):
         targets = {**{name: () for name in self.SHARED}, **self.targets()}
@@ -394,3 +407,28 @@ class AnnouncementPageTests(PanelPageBase, TestCase):
         self.assertFalse(self.sees(self.student_a1, banner))
         forged = {"action": "exclude", "student": self.student_a2.pk}
         self.assertEqual(self.client.post(url("announcement_exclude", banner.pk), forged).status_code, 404)
+
+
+class AdminAuthorColumnTests(PanelPageBase, TestCase):
+    """The admin's lists say who made each item, now that it isn't only admins; no query per row."""
+
+    def test_the_lists_name_the_author(self):
+        self.teacher.first_name, self.teacher.last_name = "معلم", "نمونه"
+        self.teacher.save()
+        make = {
+            "onlineevent": lambda: self.own_event(),
+            "announcement": lambda: make_announcement({"classes": [self.class_a1]}, created_by=self.teacher),
+        }
+        self.login(make_superuser())
+        for name, make_one in make.items():
+            with self.subTest(name):
+                page = reverse(f"admin:online_classes_{name}_changelist")
+                make_one()
+                self.client.get(page)
+                with CaptureQueriesContext(connection) as before:
+                    self.assertContains(self.client.get(page), str(self.teacher))
+                for _ in range(5):
+                    make_one()
+                with CaptureQueriesContext(connection) as after:
+                    self.client.get(page)
+                self.assertEqual(len(after), len(before))

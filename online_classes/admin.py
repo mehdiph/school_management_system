@@ -857,13 +857,13 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
     change_form_template = "admin/online_classes/onlineevent/change_form.html"
     list_display = (
         "title", "event_type", "platform", "start_jalali", "end_jalali", "time_state", "status",
-        "access_mode", "audience_summary", "row_count", "is_active",
+        "access_mode", "audience_summary", "row_count", "created_by", "is_active",
     )
     list_filter = (
         EventDateFilter, EventStateFilter, "event_type", "platform", BranchFilter, GradeFilter, "status", "is_active",
         ("series", admin.RelatedOnlyFieldListFilter),
     )
-    list_select_related = ("platform",)
+    list_select_related = ("platform", "created_by")
     search_fields = ("title", "description")
     ordering = ("-start_at", "-pk")
     autocomplete_fields = ("students", "excluded_students", "groups", "subject", "class_subject")
@@ -1242,8 +1242,9 @@ class AnnouncementAdmin(AudienceAdminMixin, admin.ModelAdmin):
     change_form_template = "admin/online_classes/announcement/change_form.html"
     list_display = (
         "title", "level", "from_jalali", "until_jalali", "priority", "is_pinned",
-        "audience_summary", "dismissed_count", "is_active",
+        "audience_summary", "dismissed_count", "created_by", "is_active",
     )
+    list_select_related = ("created_by",)
     list_filter = (AnnouncementActiveFilter, "level", BranchFilter, GradeFilter, "is_active")
     search_fields = ("title", "body")
     ordering = ("-visible_from", "-pk")
