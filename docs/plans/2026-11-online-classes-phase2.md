@@ -1,7 +1,7 @@
 # Report: online classes Phase 2, Part A (groups, weekly series, changes, opens, acknowledgements)
 
 **Status:** committed on `feature/online-phase2-a` (from `main` at `c3ede08`) in five commits, one per step (see the
-plan's §5). **Not merged, not pushed, not deployed.** Part B (§6) is not started. Plan:
+plan's §5). **Merged into `main` and pushed on 2026-12-23, not deployed.** Part B (§6) is not started. Plan:
 `docs/plans/2026-11-online-classes-phase2-plan.md` (approved 2026-11-17 with D3 extended and D4, D12 and D13 changed).
 
 ## 1. Summary and reasoning
@@ -225,9 +225,9 @@ in each panel's existing style. The server logged no errors.
 
 ## 9. Open questions and deploy notes
 
-**Before merging:** the full suite must pass on PostgreSQL (the approval's rule). The only failure is the blog
-sitemap test, which fails on `main` too between 00:00 and 03:30 Tehran. Re-running in daytime, or fixing that test
-first, makes the rule hold. Your call (see §7).
+**Merge:** done on 2026-12-23 at the user's request, after they reported the PostgreSQL tests finished. The last run
+recorded here (§7) had one failure, the blog sitemap test, which fails on `main` too between 00:00 and 03:30 Tehran.
+Fixing that test is still open.
 
 **At deploy** (everything on `main` up to `f870e93` is already on the server, so only these are pending):
 
