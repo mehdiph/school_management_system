@@ -120,6 +120,7 @@ class StudentListPageTests(PanelPageBase, TestCase):
         self.assertFalse(self.event.excluded_students.exists())
 
     def test_the_page_does_not_grow_with_students(self):
+        self.client.get(self.page_url)  # the first request of a session also stores its branch
         with self.assertNumQueries(self.QUERIES):
             self.client.get(self.page_url)
         for _ in range(12):
@@ -130,4 +131,4 @@ class StudentListPageTests(PanelPageBase, TestCase):
         with self.assertNumQueries(self.QUERIES):
             self.client.get(self.page_url)
 
-    QUERIES = 23
+    QUERIES = 19
