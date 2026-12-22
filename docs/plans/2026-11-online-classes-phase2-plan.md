@@ -9,6 +9,7 @@ Planned in two parts, implemented and merged separately:
   full suite passes on PostgreSQL**.
 - **Part B (other panels):** §6 authoring by teachers and supervisors, and the open and acknowledgement reports in
   their panels. Branch `feature/online-phase2-b`, from `main` after Part A is merged.
+  **Detailed outline and open decisions (D20–D27): §6 at the end of this file, awaiting approval.**
 
 Builds on Phase 1 (`2026-11-online-classes*`), the allowed-domains fix (`2026-11-online-domains*`), the audience
 lists (`2026-11-online-audience-lists*`), `docs/apps/online_classes.md` and ADR-027. Still no notifications and no
@@ -295,7 +296,7 @@ Findings from reading:
 
 Authoring views, forms and templates in `online_classes` (`authoring/`, permissions in `online_classes/permissions.py`),
 sidebar items in the teacher and supervisor sidebars, report pages in each shell, and (if D19 is approved) one
-director page. The detailed outline is written into this plan after Part A is merged.
+director page. The detailed outline is §6 below.
 
 ## 3. Tests (Part A)
 
@@ -386,3 +387,157 @@ commit: the series admin, the access admin and the closure sync touch the same f
 | §4 Join view, opens, open report and Excel (migration 0007, permission `view_open_report`) | done | `178de1e` |
 | §5 Acknowledgements and their report (migration 0008) | done | `9cf2039` |
 | Docs, report, full PostgreSQL and SQLite runs, browser check | done (1 blog failure, also on main; see report §7) | a68be91 |
+
+## 6. Part B in detail (written 2026-12-23, awaiting approval)
+
+Part A and its follow-ups are merged (`e6f15e2`). Part B adds the panel side of §6 on `feature/online-phase2-b`, created
+from `main` after approval. D16–D19 stand as approved; D20–D27 below are new and need confirmation.
+
+### 6.1 Findings from reading the code
+
+1. **The shared code only knows branch scope, and skips every check for a superuser.** `AudienceFormMixin`,
+   `OnlineEventAccessForm.clean_student`, `importer.validate` and `audience.targets_problems` all use
+   `access.get_accessible_branch_ids`. A teacher's branch is far wider than their classes, so reusing these unchanged
+   would let a teacher target any class of the branch with a forged id. The scope must be passed in, and it must apply
+   whatever `is_superuser` says (D20).
+2. **The Excel import would leak names.** For a code outside the audience it only warns, and the preview prints that
+   student's name. In a panel, a teacher could type codes and read back names from anywhere in the branch, and save rows
+   for them. In the panels this must be an error that says nothing about the student (D22).
+3. **National codes.** The list page searches by them, and the Excel template and report export print them. No teacher
+   or supporter page shows a national code today (D23).
+4. **The admin's logic lives in admin methods.** The list page (`students_view`), the tracking export, the import flow
+   and the save steps (stamps, change log) are methods of `ModelAdmin` classes. The panels can't reuse them until they
+   are moved into plain functions. This is a move, not a rewrite: the existing admin tests must pass unchanged (6.3).
+5. **Occurrences carry the series author's `created_by`.** An admin who is also a teacher would "own" occurrences of an
+   admin series, so ownership must exclude anything with a `series` (D21).
+6. **`core.selectors.teacher_class_subjects` doesn't check that the teacher's assignment is still active**, and
+   `SupervisorScope.classes()` isn't limited to the current year or to active classes. Both are narrowed in the new
+   permissions module; the originals don't change.
+7. **The teacher shell and the shared sidebar are separate templates** (`teacher/base.html`; `base.html` +
+   `partials/sidebar.html`), as in the blog's «نوشته‌های من». The new pages follow that pattern.
+
+### 6.2 Decisions (please confirm)
+
+- **D20, one scope object, passed in.** `online_classes/permissions.py` gets `PanelScope(user, role, class_ids)`,
+  built once per request:
+  - **Teacher:** classes of their active class subjects, in active classes of the current year, with an active
+    assignment. All their branches together; the class label names the branch.
+  - **Supporter:** `SupervisorScope(...).classes()`, limited to active classes of the current year.
+  - **Where it's used:** the forms, `audience.targets_problems`, the access form and the importer take an optional
+    `scope`. Without one they behave exactly as today (the admin). With one, class rules apply and `is_superuser` gives
+    nothing extra.
+  - **Who gets in:** `teacher_required` for teachers and `require_supervisor` for supporters, reused. Any other
+    role goes where those already send it.
+- **D21, what counts as "own".** One queryset, `permissions.own_items(scope, model)`, from which every panel view
+  starts; anything else is a **404**:
+  - `created_by` is the user, and there is no `series`;
+  - the audience is only `classes`, at least one, all inside the scope. Whole school, branches, grades, groups or
+    listed students (added by an admin later) put it outside;
+  - for an announcement, also: the level isn't «فوری».
+  - **An item that has left the scope** (a class reassigned, an admin widened it) is listed by title only, with
+    «خارج از کلاس‌های فعلی شما؛ برای تغییر با مدرسه هماهنگ کنید» and no links. It stays visible to families until
+    the admin changes it.
+  - **Rejected, still editable for the classes that remain:** the author would be changing something for classes they no
+    longer have.
+- **D22, rows in the panels.** The add form offers only students in the event's audience who have no row. The import
+  treats a student outside the audience as an **error**, with the same message as an unknown code («دانش‌آموزی با این
+  کد در مخاطبان این رویداد نیست.») and no name. The admin's import doesn't change.
+- **D23, no national codes in the panels [policy].** Search is by name and student code. The panel's template and
+  export leave the national code column blank or out. The importer still accepts one in an uploaded file.
+- **D24, excluding students.** D16 allows excluding students of the author's classes. Proposed: a «نشان نده» button
+  (POST) beside each student on the item's student list, with «برگرداندن» for those excluded, instead of a picker on the
+  form.
+  - **Why:** a teacher can have hundreds of students, and one checkbox each is what made the admin page unusable. A
+    picker would also need a second autocomplete endpoint to secure.
+  - **The cost:** an exclusion is made after the first save. To exclude before anyone sees the item, save it with
+    «فعال» off first.
+- **D25, form fields.**
+
+  | | In the panel | Left out (admin only) |
+  |---|---|---|
+  | Event | title, type, platform (active ones), class subject (own; its class must be selected), start, end, description, access mode, link, both leads, status and note, active, classes | subject (filled from the class subject), every other target, series |
+  | Announcement (supporters) | title, text, level (two), button, related event (own events only), from, until, dismissible, «متوجه شدم», active, classes | «فوری», images, priority, pinned, every other target |
+
+  - **No urgent banner offer** in the panels, because D17 gives authors no «فوری». A changed time or link still shows
+    «تغییر کرد» to families, since saves are recorded in the change log.
+  - **A supporter has no class subject field:** it is the teacher's own lesson.
+- **D26, reports for the author's own items** need no `view_open_report`: owning the item is the permission. They
+  show opens, acknowledgements and missing rows by class, the names list with filters, and Excel. The
+  `view_open_report` permission stays the admin's rule.
+- **D27, the director's page (D19).** Two GET-only pages under `director_required`:
+  - `/director/online/`: a tab each for today, upcoming and past (the student tabs' rule, so past means
+    `ONLINE_PAST_DAYS`), plus announcements on display that ask for «متوجه شدم». Filtered by `?branch=`, paginated.
+  - `/director/online/event/<id>/` and `/director/online/announcement/<id>/`: counts by class, inside `?branch=`.
+  - No names, no links to join, no export, no access data beyond the number without a row.
+
+**Not in Part B:** series, groups and duplicating from the panels; deleting anything; revealing a secret anywhere
+outside the admin.
+
+### 6.3 Implementation outline and commits
+
+No migration and no new setting are expected. `created_by` already exists and is indexed.
+
+1. **Move shared logic out of the admin, no behaviour change.**
+   - `online_classes/reports.py`: `Tracking`, the student list (counts, filters, page, lines) and the Excel export.
+     The admin's `students_view` and `tracking_export` call it.
+   - `importer.py`: the preview → confirm flow as one function, returning a result the view renders.
+   - `services.py`: `save_event` / `save_announcement` (stamps, snapshot and change log), called by the admin's
+     `save_model` too.
+   - The bodies of `audience_students.html`, `_audience_report.html` and `access_import.html` become shared partials,
+     with the URLs passed in.
+2. **Scope and ownership.** `permissions.py` (D20, D21); `audience.py` gets the class-scope form of `wholly_within`
+   and `targets_problems`, so it stays the only reader of targets; `scope` in the forms and the importer.
+3. **Events for teachers and supporters.** Subclasses of the admin forms with fewer fields; list, add and edit pages;
+   sidebar items.
+4. **Student list, exclusions, reports and Excel** in the panels.
+5. **Personal rows:** add, edit (secrets write-only, placeholder «ثبت شده»), template and import.
+6. **Announcements for supporters.**
+7. **The director's pages**, reading through `audience.breakdown`.
+8. **Admin:** a «ثبت‌کننده» column on events and announcements, so the school can see what the panels create.
+9. **Docs and report**, full PostgreSQL run, push.
+
+| URL (`/online/manage/…`, namespace `online_manage`) | Teacher | Supporter |
+|---|---|---|
+| `events/`, `events/add/`, `events/<id>/` | yes | yes |
+| `events/<id>/students/` (`?export=xlsx`), `…/exclude/` (POST) | yes | yes |
+| `events/<id>/access/add/`, `…/access/<row>/` | personal events | personal events |
+| `events/<id>/access/template/`, `…/access/import/` | personal events | personal events |
+| `announcements/…` (list, add, edit, students, exclude) | 404 | yes |
+
+The row in `…/access/<row>/` is looked up **through the owned event**, so another event's row id is a 404. All pages
+are `never_cache`, work without JS and fit 375 px. A separate namespace keeps the student sidebar's active-item rule
+(`app_name == 'online_classes'`) correct.
+
+### 6.4 Tests
+
+- **Matrix, for every panel URL, GET and POST:** anonymous, student, director, another teacher, another supporter, a
+  teacher of the same class with a different subject, and an admin's item. None may read or change it. A URL list in
+  the test is compared with the URLconf, so a new page can't be left out.
+- **Forged ids in POST data:** another class (same branch, other branch, last year, inactive); the hidden fields
+  `is_whole_school`, `branches`, `grades`, `groups`, `students`, `excluded_students`; another teacher's class subject;
+  an inactive platform; another person's event as `event`; `level=urgent`, `is_pinned`, `priority`, `image`;
+  `created_by` and `series`. Each is refused or ignored, and the saved row is checked.
+- **Forged ids in the URL:** another author's item; an occurrence of a series the user created in the admin; a row of
+  another event; a row of a series; a student outside the audience for exclude and add.
+- **Secrets:** no stored link, password or code appears in any panel page, form error, export, template, message,
+  session or log record, for rows entered by the author or by an admin; a blank field keeps the stored value; the
+  reveal page is 403 or a redirect for both roles; holding `view_access_secret` changes nothing in the panel.
+- **Import:** an outside student and an unknown code give the same message, with no name; a preview sealed for one
+  event or user can't be confirmed for another; no national code in the template or export.
+- **Scope changes:** a class reassigned, a class subject deactivated, an assignment ended, a new academic year, an
+  admin widening the audience: each makes the item title-only at once, and its URLs 404.
+- **A superuser with a teacher or supporter role** is held to the same scope.
+- **Behaviour:** creating, editing, cancelling; the change log and «تغییر کرد»; the audience on the student page;
+  exclusions; reports match `breakdown`.
+- **Director:** GET-only (POST is 405), the branch filter, no names, links or export, other roles redirected.
+- **Fixed query counts** with 3 and 60 students and with 3 and 30 items; existing locks updated only with a reason.
+- **Runs:** affected apps on SQLite per step; the full suite on PostgreSQL once at the end; `makemigrations --check`.
+  Headless Chrome at 1280 and 375 px on every new page.
+
+### 6.5 Docs and what I won't touch
+
+- **Docs:** `docs/apps/online_classes.md` (§10.8 replaced), `docs/apps/director.md`, `docs/apps/supervisor.md`, ADR-029
+  (panel authoring: scope, ownership, no reveal), `docs/changelog.md`, and a report,
+  `docs/plans/2026-12-online-classes-phase2-b.md`.
+- **Not touched:** the audience rule itself, the student pages, `SupervisorScope`, `teacher_class_subjects`,
+  `attendance`, existing rows, the local Docker database and production.
