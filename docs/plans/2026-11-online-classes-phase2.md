@@ -1,7 +1,9 @@
 # Report: online classes Phase 2, Part A (groups, weekly series, changes, opens, acknowledgements)
 
 **Status:** committed on `feature/online-phase2-a` (from `main` at `c3ede08`) in five commits, one per step (see the
-plan's §5). **Merged into `main` and pushed on 2026-12-23, not deployed.** Part B (§6) is not started. Plan:
+plan's §5). **Merged into `main` and pushed on 2026-12-23, not deployed.** Part B (§6) is not started.
+Three follow-up fixes (`fix/online-phase2-followups`: duplicating an occurrence, the badge's 7 days, the blog sitemap
+test) were reviewed, **merged into `main` and pushed on 2026-12-23, not deployed**; no migration. Plan:
 `docs/plans/2026-11-online-classes-phase2-plan.md` (approved 2026-11-17 with D3 extended and D4, D12 and D13 changed).
 
 ## 1. Summary and reasoning
@@ -229,7 +231,7 @@ in each panel's existing style. The server logged no errors.
 
 **Merge:** done on 2026-12-23 at the user's request, after they reported the PostgreSQL tests finished. The last run
 recorded here (§7) had one failure, the blog sitemap test, which fails on `main` too between 00:00 and 03:30 Tehran.
-That test is fixed on `fix/online-phase2-followups`.
+That test was fixed on `fix/online-phase2-followups`, merged on 2026-12-23 after the full suite passed on PostgreSQL (1484 OK).
 
 **At deploy** (everything on `main` up to `f870e93` is already on the server, so only these are pending):
 
