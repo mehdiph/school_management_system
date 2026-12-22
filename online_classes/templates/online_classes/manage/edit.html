@@ -1,0 +1,24 @@
+{% extends ui.shell %}
+{% load jalali_tags %}
+{# Adding or changing one of the author's own items; works without JS. #}
+
+{% block heading_title %}{% if item %}{{ item.title }}{% else %}{{ kind.new }}{% endif %}{% endblock %}
+{% block heading %}{% if item %}{{ item.title }}{% else %}{{ kind.new }}{% endif %}{% endblock %}
+{% block head_actions %}<a class="{{ ui.btn }}" href="{{ list_url }}">بازگشت به فهرست</a>{% endblock %}
+
+{% block page %}
+<form method="post" class="om-form" novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<p class="{{ ui.warning }}" role="alert">ثبت نشد؛ موردهای مشخص‌شده را درست کنید.</p>{% endif %}
+  {% for error in form.non_field_errors %}<p class="{{ ui.warning }}" role="alert">{{ error }}</p>{% endfor %}
+  {% for title, fields in form.sections %}
+  <section class="{{ ui.card }}">
+    <h2 class="{{ ui.title }}">{{ title }}</h2>
+    <div class="om-fields">
+      {% for field in fields %}{% include "online_classes/manage/_field.html" %}{% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  <div class="om-actions"><button type="submit" class="{{ ui.primary }}">ذخیره</button></div>
+</form>
+{% endblock %}

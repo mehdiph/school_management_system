@@ -1,0 +1,25 @@
+{# One form field in the shell's own field style. #}
+{% if field.field.widget.input_type == "checkbox" and field.field.widget.allow_multiple_selected %}
+<fieldset class="{{ ui.field }} om-wide om-checks{% if field.errors %} has-error{% endif %}">
+  <legend class="{{ ui.label }}">{{ field.label }}</legend>
+  <div class="om-checks__list">
+    {% for option in field %}
+    <label class="om-check" for="{{ option.id_for_label }}">{{ option.tag }} <span>{{ option.choice_label }}</span></label>
+    {% endfor %}
+  </div>
+  {% for error in field.errors %}{% if forloop.first %}<ul class="{{ ui.error }}">{% endif %}<li>{{ error }}</li>{% if forloop.last %}</ul>{% endif %}{% endfor %}
+</fieldset>
+{% elif field.field.widget.input_type == "checkbox" %}
+<div class="{{ ui.field }} om-wide{% if field.errors %} has-error{% endif %}">
+  <label class="om-check" for="{{ field.id_for_label }}">{{ field }} <span>{{ field.label }}</span></label>
+  {% if field.help_text %}<p class="{{ ui.muted }}">{{ field.help_text }}</p>{% endif %}
+  {% for error in field.errors %}<p class="{{ ui.error }}">{{ error }}</p>{% endfor %}
+</div>
+{% else %}
+<div class="{{ ui.field }}{% if field.name == 'title' or field.name == 'description' or field.name == 'body' or field.name == 'join_url' %} om-wide{% endif %}{% if field.errors %} has-error{% endif %}">
+  <label class="{{ ui.label }}" for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {{ field }}
+  {% if field.help_text %}<p class="{{ ui.muted }}" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+  {% for error in field.errors %}{% if forloop.first %}<ul class="{{ ui.error }}">{% endif %}<li>{{ error }}</li>{% if forloop.last %}</ul>{% endif %}{% endfor %}
+</div>
+{% endif %}

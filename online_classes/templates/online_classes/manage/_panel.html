@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+{# «کلاس‌های آنلاین» in the supporter's panel: base.html and the supervisor panel's components. #}
+
+{% block title %}{% block heading_title %}کلاس‌های آنلاین{% endblock %} | پنل پشتیبان{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{% static 'supervisor/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'supervisor/css/attendance.css' %}">
+<link rel="stylesheet" href="{% static 'supervisor/css/panel.css' %}">
+<link rel="stylesheet" href="{% static 'online_classes/css/manage.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+  {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="dashboard-content om om--panel">
+  <header class="dashboard-header">
+    <div class="dashboard-header__text">
+      <h1>{% block heading %}{% endblock %}</h1>
+      <p>{% block subheading %}{% endblock %}</p>
+    </div>
+    <div class="om-actions">{% block head_actions %}{% endblock %}</div>
+  </header>
+  {% include "online_classes/manage/_nav.html" %}
+  {% block page %}{% endblock %}
+</div>
+{% endblock %}

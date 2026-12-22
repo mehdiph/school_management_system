@@ -1,0 +1,3 @@
+<nav class="{{ ui.tabs }}" aria-label="بخش‌های کلاس‌های آنلاین">
+  <a class="{{ ui.tab }}{% if section == 'event' %} {{ ui.current }}{% endif %}" href="{% url 'online_manage:events' %}"{% if section == 'event' %} aria-current="page"{% endif %}>کلاس‌ها و آزمون‌ها</a>
+</nav>

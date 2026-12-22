@@ -1,0 +1,5 @@
+{% extends "online_classes/manage/_list.html" %}
+{% load jalali_tags %}
+{% block subheading %}کلاس‌ها و آزمون‌هایی که خودتان برای کلاس‌هایتان ثبت کرده‌اید.{% endblock %}
+{% block item_badges %}<span class="{{ ui.badge }}">{{ item.get_event_type_display }}</span>{% if not item.is_scheduled %}<span class="{{ ui.badge_warn }}">{{ item.get_status_display }}</span>{% elif item.end <= now %}<span class="{{ ui.badge }}">پایان یافته</span>{% elif item.start <= now %}<span class="{{ ui.badge_ok }}">در حال برگزاری</span>{% endif %}{% endblock %}
+{% block item_meta %}{{ item.start_at|jalali_datetime }} تا {{ item.end_at|jalali_datetime }}{% endblock %}

@@ -1,0 +1,157 @@
+/* «کلاس‌های آنلاین» in the teacher and supporter panels
+   (online_classes/templates/online_classes/manage/). Each panel's own
+   components do the look; this file lays the pages out. Spacing and colours
+   read the teacher tokens first, then the supporter panel's. */
+
+.om {
+    --om-gap: var(--ui-space-5, var(--space-5, 20px));
+    --om-gap-sm: var(--ui-space-3, var(--space-3, 12px));
+    --om-border: var(--ui-border, var(--border, #e7e5e4));
+    --om-muted: var(--ui-text-muted, var(--muted, #78716c));
+    --om-radius: var(--ui-radius-md, var(--radius-md, 10px));
+    --om-soft: var(--ui-surface-muted, var(--surface-muted, #fafaf9));
+    display: grid;
+    gap: var(--om-gap);
+    min-width: 0;
+}
+
+.om > *,
+.om-form > * { min-width: 0; }
+
+.om--panel .dashboard-header,
+.om--panel .sv-card { margin-block: 0; }
+
+.om-form { display: grid; gap: var(--om-gap); }
+
+.om .ui-card.om-card { padding: var(--om-gap); }
+
+.om-card h2 { margin: 0 0 var(--om-gap-sm); font-size: 1rem; }
+
+.om-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--om-gap-sm); }
+
+/* the section links look like the teacher panel's tabs */
+.om .ui-tab[aria-current="page"] {
+    color: var(--ui-accent-text);
+    font-weight: var(--ui-weight-semibold);
+    border-block-end: 2px solid var(--ui-orange-500);
+}
+
+.om-note {
+    margin: 0;
+    padding: var(--om-gap-sm);
+    border: 1px solid var(--om-border);
+    border-radius: var(--om-radius);
+    background: var(--om-soft);
+}
+
+.om-note--warning { border-color: var(--warning, #d97706); }
+
+/* ---------------------------------------------------------------- fields */
+
+.om-fields { display: grid; gap: var(--om-gap-sm) var(--om-gap); }
+
+@media (min-width: 720px) {
+    .om-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .om-wide { grid-column: 1 / -1; }
+}
+
+.om-fields > * { min-width: 0; }
+
+.om--panel .sv-field textarea {
+    font: inherit;
+    font-size: 13.5px;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.om-checks { border: 0; margin: 0; padding: 0; }
+
+.om-checks legend { font-weight: 600; margin-block-end: var(--om-gap-sm); }
+
+.om-checks__list { display: flex; flex-wrap: wrap; gap: var(--om-gap-sm); }
+
+.om .om-check { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+
+.om-checks .om-check {
+    padding: 0 var(--om-gap-sm);
+    border: 1px solid var(--om-border);
+    border-radius: var(--om-radius);
+}
+
+.om .om-check input { inline-size: 18px; block-size: 18px; min-height: 0; margin: 0; flex: none; }
+
+/* ----------------------------------------------------------------- lists */
+
+.om-list { list-style: none; margin: 0; padding: 0; }
+
+.om-item { display: grid; gap: 6px; padding-block: var(--om-gap-sm); border-block-end: 1px solid var(--om-border); }
+
+.om-item:last-child { border-block-end: 0; }
+
+.om-item__main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+.om-item__title { font-weight: 600; color: inherit; overflow-wrap: anywhere; }
+
+a.om-item__title:hover { text-decoration: underline; }
+
+.om-item__badges { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+
+.om-item__meta { margin: 0; font-size: .85rem; color: var(--om-muted); overflow-wrap: anywhere; }
+
+.om-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--om-gap-sm); }
+
+/* ---------------------------------------------------------------- tables */
+
+.om-table-wrap { overflow-x: auto; }
+
+.om-table { width: 100%; border-collapse: collapse; }
+
+.om-table th,
+.om-table td {
+    padding: 10px 12px;
+    text-align: start;
+    border-block-end: 1px solid var(--om-border);
+    overflow-wrap: anywhere;
+}
+
+.om-table thead th { font-size: .8rem; color: var(--om-muted); background: var(--om-soft); white-space: nowrap; }
+
+.om-table form { margin: 0; }
+
+.om-filters { display: grid; gap: var(--om-gap-sm); align-items: end; }
+
+@media (min-width: 720px) {
+    .om-filters { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+}
+
+@media (max-width: 768px) {
+    .om-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+
+    .om-table,
+    .om-table tbody,
+    .om-table tr,
+    .om-table td { display: block; inline-size: 100%; }
+
+    .om-table tbody tr {
+        padding: 8px 12px;
+        margin-block-end: var(--om-gap-sm);
+        border: 1px solid var(--om-border);
+        border-radius: var(--om-radius);
+    }
+
+    .om-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--om-gap-sm);
+        padding: 8px 0;
+        text-align: end;
+    }
+
+    .om-table tbody td:last-child { border-block-end: 0; }
+
+    .om-table tbody td::before { content: attr(data-label); color: var(--om-muted); font-size: .8rem; text-align: start; flex: none; }
+}

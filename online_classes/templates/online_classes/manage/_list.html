@@ -1,0 +1,35 @@
+{% extends ui.shell %}
+{% load jalali_tags %}
+{# The author's own items, newest first. One that has left their classes is a title and a sentence, no link (D21). #}
+
+{% block heading %}{{ kind.plural }}{% endblock %}
+{% block head_actions %}{% if has_classes %}<a class="{{ ui.primary }}" href="{{ add_url }}">{{ kind.new }}</a>{% endif %}{% endblock %}
+
+{% block page %}
+<section class="{{ ui.card }}" aria-label="{{ kind.plural }}">
+  {% if page.object_list %}
+  <ul class="om-list">
+    {% for item in page %}
+    <li class="om-item">
+      {% if item.is_own %}
+      <div class="om-item__main">
+        <a class="om-item__title" href="{% if kind.key == 'event' %}{% url 'online_manage:event' item.pk %}{% else %}{% url 'online_manage:announcement' item.pk %}{% endif %}">{{ item.title }}</a>
+        <span class="om-item__badges">{% block item_badges %}{% endblock %}{% if not item.is_active %}<span class="{{ ui.badge_warn }}">غیرفعال؛ خانواده‌ها نمی‌بینند</span>{% endif %}</span>
+      </div>
+      <p class="om-item__meta">{% block item_meta %}{% endblock %}</p>
+      <p class="om-item__meta">{% for class in item.classes.all %}{{ class.grade.name }} {{ class.section|fa_digits }} · {{ class.branch.name }}{% if not forloop.last %}، {% endif %}{% endfor %}</p>
+      {% else %}
+      <div class="om-item__main"><span class="om-item__title">{{ item.title }}</span></div>
+      <p class="om-item__meta">خارج از کلاس‌های فعلی شما؛ برای تغییر با مدرسه هماهنگ کنید.</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="{{ ui.empty }}">
+    <p>{% if has_classes %}هنوز چیزی ثبت نکرده‌اید.{% else %}در سال تحصیلی جاری کلاسی برای شما ثبت نشده است.{% endif %}</p>
+  </div>
+  {% endif %}
+</section>
+{% include "online_classes/manage/_pages.html" %}
+{% endblock %}

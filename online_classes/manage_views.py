@@ -1,0 +1,141 @@
+"""
+«کلاس‌های آنلاین» in the teacher's and the supporter's panel (Phase 2, Part B,
+D16): the author's own items, inside each panel's shell. Every page starts from
+``permissions.own_items``, so anyone else's item, and one that has left the
+author's classes, is a 404. Forms, services and the student list are the
+admin's (``forms``, ``services``, ``reports``); secrets are never read here.
+"""
+
+from dataclasses import dataclass
+from functools import wraps
+
+from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+
+from . import permissions, services
+from .manage_forms import EventForm
+from .models import OnlineEvent
+
+ITEMS_PER_PAGE = 20
+
+#: Each shell's own class names, so one set of templates looks like the panel it is in.
+UI = {
+    "teacher": {
+        "shell": "online_classes/manage/_teacher.html", "card": "ui-card om-card", "title": "ui-card__title",
+        "btn": "ui-btn ui-btn--secondary", "primary": "ui-btn ui-btn--primary", "small": "ui-btn ui-btn--secondary ui-btn--sm",
+        "link": "ui-link", "muted": "ui-help", "field": "ui-field", "label": "ui-label", "input": "ui-input",
+        "error": "ui-error", "tabs": "ui-tabs", "tab": "ui-tab", "current": "", "badge": "ui-badge ui-badge--neutral",
+        "badge_ok": "ui-badge ui-badge--success", "badge_warn": "ui-badge ui-badge--warning",
+        "note": "ui-alert ui-alert--info", "warning": "ui-alert ui-alert--warning", "empty": "ui-empty",
+        "table": "om-table",
+    },
+    "panel": {
+        "shell": "online_classes/manage/_panel.html", "card": "sv-card om-card", "title": "",
+        "btn": "btn btn--outline", "primary": "btn btn--primary", "small": "btn btn--outline btn--small",
+        "link": "link-action", "muted": "sv-footnote", "field": "sv-field", "label": "", "input": "",
+        "error": "errorlist", "tabs": "status-pills", "tab": "status-pill", "current": "is-active",
+        "badge": "badge badge--gray", "badge_ok": "badge badge--success", "badge_warn": "badge badge--warning",
+        "note": "om-note", "warning": "om-note om-note--warning", "empty": "empty-state", "table": "sv-table om-table",
+    },
+}
+
+
+@dataclass(frozen=True)
+class Kind:
+    """What a page is about: an event or an announcement, with its texts."""
+
+    key: str
+    model: type
+    form: type
+    noun: str
+    plural: str
+    new: str
+    ordering: tuple
+
+    def url(self, name, *args):
+        return reverse(f"online_manage:{self.key}{name}", args=args)
+
+
+KINDS = {
+    "event": Kind("event", OnlineEvent, EventForm, "رویداد", "کلاس‌ها و آزمون‌های من", "کلاس یا آزمون تازه", ("-start_at", "-pk")),
+}
+
+
+def panel_page(view):
+    """Teachers and supporters only, never cached; ``kind`` becomes a ``Kind``."""
+
+    @never_cache
+    @permissions.panel_required
+    @wraps(view)
+    def wrapper(request, *args, kind=None, **kwargs):
+        if kind is not None:
+            kwargs["kind"] = KINDS[kind]
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def _ui(request):
+    return UI["teacher" if request.panel_scope.is_teacher else "panel"]
+
+
+def _render(request, name, context):
+    return render(request, f"online_classes/manage/{name}.html", {
+        "ui": _ui(request), "scope": request.panel_scope, "now": timezone.now(), **context,
+    })
+
+
+def _own(request, kind, pk):
+    """The author's own item, still inside their classes; anything else is a 404 (D21)."""
+
+    return get_object_or_404(permissions.own_items(request.panel_scope, kind.model), pk=pk)
+
+
+@panel_page
+def item_list(request, kind):
+    items = (
+        permissions.with_ownership(request.panel_scope, kind.model)
+        .prefetch_related("classes__grade", "classes__branch")
+        .order_by(*kind.ordering)
+    )
+    return _render(request, f"{kind.key}_list", {
+        "kind": kind,
+        "section": kind.key,
+        "page": Paginator(items, ITEMS_PER_PAGE).get_page(request.GET.get("page")),
+        "has_classes": bool(request.panel_scope.class_ids),
+        "add_url": kind.url("_add"),
+    })
+
+
+@panel_page
+def item_edit(request, kind, pk=None):
+    item = _own(request, kind, pk) if pk is not None else None
+    if item is None and not request.panel_scope.class_ids:
+        raise Http404
+    form = kind.form(
+        request.POST or None, instance=item, scope=request.panel_scope, input_class=_ui(request)["input"],
+    )
+    if request.method == "POST" and form.is_valid():
+        saved = _save(kind, form, request.user)
+        messages.success(request, "ثبت شد." if item is None else "تغییرات ذخیره شد.")
+        return redirect(kind.url("", saved.pk))
+    return _render(request, "edit", {
+        "kind": kind, "section": kind.key, "form": form, "item": item, "list_url": kind.url("s"),
+    })
+
+
+@transaction.atomic
+def _save(kind, form, user):
+    item = form.save(commit=False)
+    if kind.model is OnlineEvent:
+        services.save_event(item, user)  # and the change log, so families see «تغییر کرد»
+    else:
+        services.save_item(item, user)
+    form.save_m2m()
+    return item
