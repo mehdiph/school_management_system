@@ -21,8 +21,17 @@
       {% if item.button_label and item.safe_button_url %}
       <a class="online-banner__button" href="{{ item.safe_button_url }}"{% if item.button_is_external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.button_label }}</a>
       {% endif %}
+      {% if banner.needs_ack %}
+      {# A plain form, so it works without JS; a banner that may be closed goes away with it (D15). #}
+      <form method="post" action="{% url 'online_classes:acknowledge_announcement' item.pk %}" class="online-banner__ack"{% if item.can_be_dismissed %} data-dismiss{% endif %}>
+        {% csrf_token %}
+        <button type="submit" class="online-banner__button">متوجه شدم</button>
+      </form>
+      {% elif banner.acknowledged %}
+      <p class="online-banner__acked"><i class="fas fa-check" aria-hidden="true"></i> تأیید شد</p>
+      {% endif %}
     </div>
-    {% if item.can_be_dismissed %}
+    {% if banner.can_close %}
     <form method="post" action="{% url 'online_classes:dismiss_announcement' item.pk %}" class="online-banner__close" data-dismiss>
       {% csrf_token %}
       <button type="submit" aria-label="بستن این اطلاعیه"><i class="fas fa-times" aria-hidden="true"></i></button>

@@ -54,6 +54,21 @@ def join(request, pk):
 
 @student_required
 @require_POST
+def acknowledge_announcement(request, pk):
+    """«متوجه شدم» (D15): a plain form. Outside the audience or display window is a 404."""
+
+    profile = request.user.student_profile
+    announcement = get_object_or_404(selectors.live_announcements(current_enrollment(profile)), pk=pk)
+    if not announcement.requires_ack:
+        raise Http404
+    services.acknowledge(announcement, profile)
+    if request.GET.get("partial") == "1":
+        return HttpResponse(status=204)
+    return redirect("student:dashboard")
+
+
+@student_required
+@require_POST
 def dismiss_announcement(request, pk):
     """
     A plain form, so it works without JS. Outside the student's audience or
@@ -64,6 +79,8 @@ def dismiss_announcement(request, pk):
     announcement = get_object_or_404(selectors.live_announcements(current_enrollment(profile)), pk=pk)
     if not announcement.can_be_dismissed:
         return HttpResponse(status=403)
+    if announcement.requires_ack and not announcement.acks.filter(student=profile).exists():
+        return HttpResponse(status=403)  # «متوجه شدم» first (D15)
     services.dismiss(announcement, profile)
     if request.GET.get("partial") == "1":
         return HttpResponse(status=204)

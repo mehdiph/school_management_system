@@ -5,7 +5,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from . import audience, changes
-from .models import AnnouncementDismissal, OnlineEvent, OnlineEventAccess, OnlineEventOpen
+from .models import AnnouncementAck, AnnouncementDismissal, OnlineEvent, OnlineEventAccess, OnlineEventOpen
 
 COPY_SUFFIX = " (کپی)"
 
@@ -53,6 +53,21 @@ def mark_seen(cards, student_id):
     """The student has now seen the new or changed cards of a page (D10): one upsert, or nothing."""
 
     return changes.mark_seen([card.event for card in cards if card.is_marked], student_id)
+
+
+def acknowledge(announcement, student_profile):
+    """
+    «متوجه شدم» (D15): idempotent. A banner that may be closed is closed too,
+    so a parent taps once; an urgent one stays, showing «تأیید شد».
+    """
+
+    AnnouncementAck.objects.get_or_create(
+        announcement=announcement, student=student_profile, defaults={"acknowledged_at": timezone.now()}
+    )
+    if announcement.can_be_dismissed:
+        dismiss(announcement, student_profile)
+        return True
+    return False
 
 
 def dismiss(announcement, student_profile):

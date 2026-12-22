@@ -152,6 +152,10 @@
     text-decoration: none;
 }
 .online-banner__close { position: absolute; top: 8px; inset-inline-end: 8px; }
+/* «متوجه شدم» and «تأیید شد» (Phase 2, D15). */
+.online-banner__ack { margin-top: 8px; }
+.online-banner__ack button { border: 0; cursor: pointer; font: inherit; }
+.online-banner__acked { margin-top: 8px; font-size: 0.85rem; font-weight: 600; }
 .online-banner__close button {
     width: 36px;
     height: 36px;

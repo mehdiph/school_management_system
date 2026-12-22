@@ -178,7 +178,7 @@ class OpenReportTests(AdminBase, TestCase):
         user = self.branch_admin(self.branch_a)  # every model permission, so take the report's away first
         user.user_permissions.remove(Permission.objects.get(codename="view_open_report"))
         response = self.client.get(self.page)
-        self.assertNotContains(response, "باز کرده")
+        self.assertNotContains(response, "?tracked=done")
         export = self.client.get(self.students, {"tracked": "done", "export": "xlsx"})
         self.assertNotEqual(export.get("Content-Type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
@@ -195,4 +195,4 @@ class OpenReportTests(AdminBase, TestCase):
     def test_info_only_events_have_no_report(self):
         info = make_event(access_mode=INFO)
         response = self.client.get(reverse("admin:online_classes_onlineevent_change", args=[info.pk]))
-        self.assertNotContains(response, "باز کرده")
+        self.assertNotContains(response, "?tracked=done")

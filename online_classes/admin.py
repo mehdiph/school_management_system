@@ -49,7 +49,7 @@ from .forms import (
     StudentGroupAdminForm,
 )
 from .import_template import build_template, write_text_cell
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlineEventOpen, OnlinePlatform, OnlineSeries, StudentGroup
+from .models import Announcement, AnnouncementAck, OnlineEvent, OnlineEventAccess, OnlineEventOpen, OnlinePlatform, OnlineSeries, StudentGroup
 from .models.access import owner_field
 from .models.open import OPEN_REPORT_PERMISSION
 
@@ -1452,7 +1452,9 @@ class AnnouncementAdmin(AudienceAdminMixin, admin.ModelAdmin):
             "fields": ("title", "body", "level", "image", "image_mobile", ("button_label", "button_url"), "event"),
         }),
         ("زمان و ترتیب نمایش", {
-            "fields": (("visible_from", "visible_until"), "priority", "is_pinned", "is_dismissible", "is_active"),
+            "fields": (
+                ("visible_from", "visible_until"), "priority", "is_pinned", "is_dismissible", "requires_ack", "is_active",
+            ),
         }),
         ("مخاطبان (هیچ انتخابی یعنی هیچ‌کس)", {
             "fields": AUDIENCE_FIELDS,
@@ -1470,6 +1472,17 @@ class AnnouncementAdmin(AudienceAdminMixin, admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return super().has_delete_permission(request, obj) and self.owns(request, obj)
+
+    def tracking_for(self, obj):
+        if not obj.requires_ack:
+            return None
+        return Tracking(
+            rows=AnnouncementAck.objects.filter(announcement=obj),
+            done_label="تأیید کرده",
+            not_done_label="تأیید نکرده",
+            fields=(("acknowledged_at", "زمان تأیید"),),
+            slug="acks",
+        )
 
     def get_changeform_initial_data(self, request):
         """``?from_event=<id>``: a copy of the event's title, dates and audience (D22)."""

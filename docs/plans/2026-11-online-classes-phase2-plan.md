@@ -381,6 +381,6 @@ commit: the series admin, the access admin and the closure sync touch the same f
 | §1 Series-level access rows (owner field, import, list page, add page, reveal, re-encryption; migration 0005). The change-log entries of D3 come with §3 | done | `4e62a95` |
 | §1 Closures through `closures_synced` (by type, `cancel_on_unplanned`, partial warning) | done | `4e62a95` |
 | §3 Change log, «جدید» / «تغییر کرد», sidebar badge, urgent banner offer (migration 0006) | done | `2d832d0` |
-| §4 Join view, opens, open report and Excel (migration 0007, permission `view_open_report`) | done | §4 commit |
-| §5 Acknowledgements and their report | to do | |
+| §4 Join view, opens, open report and Excel (migration 0007, permission `view_open_report`) | done | `178de1e` |
+| §5 Acknowledgements and their report (migration 0008) | done | §5 commit |
 | Docs, report, full PostgreSQL and SQLite runs, browser check | to do | |

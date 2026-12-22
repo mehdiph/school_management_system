@@ -374,6 +374,20 @@ class Banner:
     seconds_to_event: int = None
     countdown: str = ""
 
+    @property
+    def needs_ack(self):
+        """Waiting for «متوجه شدم»: it can't be closed until then (D15)."""
+
+        return self.announcement.requires_ack and not getattr(self.announcement, "acknowledged", False)
+
+    @property
+    def acknowledged(self):
+        return self.announcement.requires_ack and getattr(self.announcement, "acknowledged", False)
+
+    @property
+    def can_close(self):
+        return self.announcement.can_be_dismissed and not self.needs_ack
+
 
 def _banner(announcement, now):
     banner = Banner(announcement=announcement)
@@ -405,6 +419,7 @@ def banners(enrollment):
     announcements = (
         live_announcements(enrollment)
         .not_dismissed_by(enrollment.student_id)
+        .with_ack_of(enrollment.student_id)
         .in_order()
         .select_related("event")[:settings.ANNOUNCEMENT_MAX_VISIBLE]
     )
