@@ -15,6 +15,8 @@ def duplicate_event(event, user=None):
     """
     A hidden copy with the same audience, without personal access rows. It
     starts inactive (D24): visible at once, it would appear with the old time.
+    A copy of a series' occurrence is a standalone event: the series already
+    has its occurrence on that date, and a sync must not touch the copy.
     """
 
     max_title = OnlineEvent._meta.get_field("title").max_length - len(COPY_SUFFIX)
@@ -28,6 +30,11 @@ def duplicate_event(event, user=None):
     copy.status = OnlineEvent.Status.SCHEDULED
     copy.status_note = ""
     copy.is_active = False
+    copy.series = None
+    copy.occurrence_date = None
+    copy.detached = False
+    copy.status_by_hand = False
+    copy.closure = None
     copy.created_by = user
     copy.updated_by = user
     copy.save()

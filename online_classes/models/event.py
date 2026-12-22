@@ -57,6 +57,12 @@ class OnlineEventQuerySet(models.QuerySet):
 
         return self.filter(Q(end_at__gt=utc_now()) | Q(status=OnlineEvent.Status.POSTPONED))
 
+    def for_badge(self, days):
+        """The sidebar badge's events (D11): live, starting within ``days`` days, or postponed (no date to go by)."""
+
+        soon = utc_now() + timedelta(days=days)
+        return self.current_or_coming().filter(Q(start_at__lte=soon) | Q(status=OnlineEvent.Status.POSTPONED))
+
     def in_order(self, tab=Tab.TODAY):
         """Live first, then by start; undated postponed events last, so they can't push real dates out."""
 

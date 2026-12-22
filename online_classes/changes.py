@@ -15,8 +15,8 @@ What changed on an event, for the students who should notice (Phase 2, §3).
 * ``urgent_banner(event, kinds, user)``: the urgent announcement offered on
   the event form (D12).
 
-The two settings, ``ONLINE_NEW_DAYS`` and ``ONLINE_URGENT_CHANGE_HOURS``, are
-read only here.
+The settings ``ONLINE_NEW_DAYS``, ``ONLINE_BADGE_DAYS`` and
+``ONLINE_URGENT_CHANGE_HOURS`` are read only here.
 """
 
 from datetime import datetime, timedelta
@@ -44,6 +44,10 @@ _NEVER = datetime(2000, 1, 1, tzinfo=dt_timezone.utc)
 
 def new_days():
     return settings.ONLINE_NEW_DAYS
+
+
+def badge_days():
+    return settings.ONLINE_BADGE_DAYS
 
 
 def urgent_hours():

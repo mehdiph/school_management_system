@@ -1,7 +1,9 @@
 # Report: online classes Phase 2, Part A (groups, weekly series, changes, opens, acknowledgements)
 
 **Status:** committed on `feature/online-phase2-a` (from `main` at `c3ede08`) in five commits, one per step (see the
-plan's §5). **Merged into `main` and pushed on 2026-12-23, not deployed.** Part B (§6) is not started. Plan:
+plan's §5). **Merged into `main` and pushed on 2026-12-23, not deployed.** Part B (§6) is not started.
+Three follow-up fixes (`fix/online-phase2-followups`: duplicating an occurrence, the badge's 7 days, the blog sitemap
+test) were reviewed, **merged into `main` and pushed on 2026-12-23, not deployed**; no migration. Plan:
 `docs/plans/2026-11-online-classes-phase2-plan.md` (approved 2026-11-17 with D3 extended and D4, D12 and D13 changed).
 
 ## 1. Summary and reasoning
@@ -147,7 +149,8 @@ implementation, the option most consistent with the existing code:
 5. **New personal rows count as «اطلاعات ورود».** A row appearing is what the family needs to notice; a note-only
    edit is not a change.
 6. **The badge** counts today's and upcoming events (`current_or_coming`), including a postponed one, and ignores ended
-   ones, the same set the marks appear on.
+   ones, the same set the marks appear on. *Changed on 2026-12-23 after the merge: only live events, those starting
+   within `ONLINE_BADGE_DAYS` (7) and postponed ones (branch `fix/online-phase2-followups`).*
 7. **The join view's order of reasons:** cancelled, postponed, ended, info only, personal without a row, unreadable
    row, then "not open yet". A personal row with no link anywhere gets «این برنامه لینک ورود ندارد.».
 8. **The urgent offer** also needs the event not to have ended; its banner runs at least one minute.
@@ -200,6 +203,7 @@ that shows new cards writes once.
 | `online_classes` + `student` + `academic_calendar`, SQLite, after §5 | 495 OK |
 | Full suite on `feature/online-phase2-a` at `9cf2039`, PostgreSQL (2026-12-23, 00:30–00:50 Tehran) | 1479 run, **1 failure**: `blog.tests.test_seo.SitemapTests.test_lastmod_follows_the_text`, not caused by this branch (below) |
 | Full suite on `feature/online-phase2-a` at `9cf2039`, SQLite (2026-12-23, 00:52–01:12 Tehran) | 1479 run, 1 skipped, **1 failure**: the same blog sitemap test |
+| Full suite on `fix/online-phase2-followups` at `2509cb4`, PostgreSQL (2026-12-23, 01:35–01:49 Tehran; three groups of apps side by side, each with its own test database) | 1484 OK (701 + 473 + 310) |
 
 **The blog failure is not from this branch.** The branch changes nothing in `blog`. The test publishes a post "3 days
 ago" by the real clock (it doesn't mock `timezone.now`) and expects the sitemap's `<lastmod>` to equal
@@ -227,7 +231,7 @@ in each panel's existing style. The server logged no errors.
 
 **Merge:** done on 2026-12-23 at the user's request, after they reported the PostgreSQL tests finished. The last run
 recorded here (§7) had one failure, the blog sitemap test, which fails on `main` too between 00:00 and 03:30 Tehran.
-Fixing that test is still open.
+That test was fixed on `fix/online-phase2-followups`, merged on 2026-12-23 after the full suite passed on PostgreSQL (1484 OK).
 
 **At deploy** (everything on `main` up to `f870e93` is already on the server, so only these are pending):
 

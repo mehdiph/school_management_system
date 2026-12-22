@@ -228,6 +228,30 @@ class BadgeTests(StudentClock, TestCase):
         self.page("today")
         self.assertEqual(selectors.unseen_count(self.student), 1)
 
+    def make_at(self, start, **fields):
+        return make_event(start_at=start, end_at=start + timedelta(hours=1), **fields)
+
+    def test_counts_only_the_next_seven_days(self):
+        week = NOW + timedelta(days=7)
+        self.make_at(week)
+        self.assertEqual(selectors.unseen_count(self.student), 1)
+        self.make_at(week + timedelta(minutes=1))
+        self.assertEqual(selectors.unseen_count(self.student), 1, "starts after the seven days")
+        with override_settings(ONLINE_BADGE_DAYS=8):
+            self.assertEqual(selectors.unseen_count(self.student), 2)
+
+    def test_live_and_postponed_events_count_whatever_their_date(self):
+        self.make_at(NOW - timedelta(minutes=30), title="در حال برگزاری")
+        self.assertEqual(selectors.unseen_count(self.student), 1)
+        postponed = {"status": OnlineEvent.Status.POSTPONED, "status_note": "بعداً"}
+        self.make_at(NOW + timedelta(days=30), **postponed)
+        self.make_at(NOW - timedelta(days=2), **postponed)
+        self.assertEqual(selectors.unseen_count(self.student), 3)
+
+    def test_a_long_series_counts_only_its_next_week(self):
+        sync_series(make_series(self.year))  # 1405/08/16, 18, 23, 25, 30; today is 08/12
+        self.assertEqual(selectors.unseen_count(self.student), 2)
+
     def test_costs_two_queries(self):
         for index in range(5):
             make_event(title=f"e{index}")

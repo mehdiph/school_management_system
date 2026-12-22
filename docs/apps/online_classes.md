@@ -292,7 +292,8 @@ shared with the calendar importer).
     list page. Anything else gets Django's default redirect. «ذخیره و ادامه» stays on the row.
 - **Event page:** the summary above, a blank inline row for adding by hand (existing rows are **never** listed there:
   they're edited from the list page or «دسترسی‌های شخصی»), template, import and «ساختن اطلاعیه».
-- **Actions:** duplicate (a hidden copy with the audience, no rows, status back to scheduled, «(کپی)» in the title), and
+- **Actions:** duplicate (a hidden copy with the audience, no rows, status back to scheduled, «(کپی)» in the title;
+  a copy of a series' occurrence is a standalone event, outside the series), and
   «حذف دسترسی‌های شخصی» for ended events (asks first, needs the delete permission). Rows are kept until someone deletes them;
   there is no automatic purge.
 - **«ساختن اطلاعیه»:** the add form prefilled with title, window (now until the event ends) and audience. It's a copy: later
@@ -320,6 +321,7 @@ shared with the calendar importer).
 | `ONLINE_ACCESS_IMPORT_MAX_ROWS` | 1000 | Rows in one Excel file |
 | `ONLINE_ACCESS_KEYS` | environment | See §6 |
 | `ONLINE_NEW_DAYS` | 7 | An event never seen is «جدید» only if created within this many days (read in `changes.py`) |
+| `ONLINE_BADGE_DAYS` | 7 | The sidebar badge counts events starting within this many days, plus live and postponed ones (read in `changes.py`) |
 | `ONLINE_URGENT_CHANGE_HOURS` | 72 | The urgent banner offer works for events starting within this many hours (read in `changes.py`) |
 
 ## 10. Phase 2, Part A
@@ -376,8 +378,8 @@ shared with the calendar importer).
   with the kinds recorded since the last view. Never on an ended card. The flags are subqueries of the events query.
 - **Seen:** `/student/online/` writes `OnlineEventSeen` for the cards it showed as new or changed, in one upsert, and
   nothing when there were none. The dashboard shows the marks but never clears them.
-- **Badge:** «کلاس‌های آنلاین» in the student sidebar counts today's and upcoming events, not ended, that are new or
-  changed. `online_classes.context_processors.unseen` is lazy: two queries, only on pages that render it.
+- **Badge:** «کلاس‌های آنلاین» in the student sidebar counts new or changed events that are live, start within
+  `ONLINE_BADGE_DAYS`, or are postponed (whatever their old date). Later events still show their mark on the card. `online_classes.context_processors.unseen` is lazy: two queries, only on pages that render it.
 - **Urgent banner offer:** on an event's change page, for admins with `add_announcement`, «ساختن اطلاعیه‌ی فوری برای
   مخاطبان این رویداد». Acted on only when the time, link or status changed and the event starts within
   `ONLINE_URGENT_CHANGE_HOURS` and hasn't ended; otherwise a message says why. The banner is urgent, linked to the event,

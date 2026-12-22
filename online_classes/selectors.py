@@ -293,15 +293,17 @@ def dashboard_cards(enrollment):
 
 def unseen_count(student_profile):
     """
-    The sidebar badge (D11): today's and upcoming events, not ended, that are
-    new or changed for the student. Two queries: the enrolment, then the events.
+    The sidebar badge (D11): live events, those starting within
+    ``ONLINE_BADGE_DAYS`` and postponed ones, that are new or changed for the
+    student. Without the limit a new weekly series would count every one of its
+    occurrences. Two queries: the enrolment, then the events.
     """
 
     enrollment = current_enrollment(student_profile)
     if enrollment is None:
         return 0
     now = timezone.now()
-    events = changes.marks(audience.visible_to(_events_plain().current_or_coming(), enrollment), enrollment.student_id)
+    events = changes.marks(audience.visible_to(_events_plain().for_badge(changes.badge_days()), enrollment), enrollment.student_id)
     return sum(1 for event in events if changes.is_new(event, now) or changes.changed_kinds(event))
 
 

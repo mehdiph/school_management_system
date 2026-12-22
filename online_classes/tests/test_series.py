@@ -16,7 +16,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.moments import as_datetime
-from online_classes import audience
+from core.testing import make_calendar_event
+from online_classes import audience, services
 from online_classes.models import OnlineEvent, OnlineSeries
 from online_classes.series import reattach, sync_series
 from online_classes.testing import NOW, SchoolMixin, make_series
@@ -348,3 +349,44 @@ class CommandTests(ClockMixin, TestCase):
         self.assertFalse(second.occurrences.exists())
         with self.assertRaisesMessage(Exception, "No series"):
             self.run_command("--series", "9999")
+
+
+class DuplicateOccurrenceTests(ClockMixin, TestCase):
+    """«تکثیر» on an occurrence makes a standalone event, not a second occurrence of the date."""
+
+    def test_the_copy_leaves_the_series(self):
+        series = make_series(self.year)
+        sync_series(series)
+        event = series.occurrences.get(occurrence_date=jdate(16))
+        closure = make_calendar_event(self.year, start_date=jdate(16))
+        OnlineEvent.objects.filter(pk=event.pk).update(
+            detached=True, status_by_hand=True, closure=closure, status="cancelled", status_note="تعطیل"
+        )
+        event.refresh_from_db()
+
+        copy = services.duplicate_event(event)
+        copy.refresh_from_db()
+        self.assertIsNone(copy.series)
+        self.assertIsNone(copy.occurrence_date)
+        self.assertIsNone(copy.closure)
+        self.assertFalse(copy.detached)
+        self.assertFalse(copy.status_by_hand)
+        self.assertEqual((copy.status, copy.status_note, copy.is_active), ("scheduled", "", False))
+        self.assertEqual(copy.start_at, event.start_at)
+        self.assertEqual(set(copy.classes.all()), set(event.classes.all()))
+
+        event.refresh_from_db()
+        self.assertEqual((event.series, event.occurrence_date), (series, jdate(16)), "the original stays")
+        self.assertEqual((event.detached, event.status_by_hand, event.closure), (True, True, closure))
+        self.assertEqual(series.occurrences.count(), 5)
+
+    def test_a_sync_never_touches_the_copy(self):
+        series = make_series(self.year)
+        sync_series(series)
+        copy = services.duplicate_event(series.occurrences.get(occurrence_date=jdate(16)))
+        OnlineSeries.objects.filter(pk=series.pk).update(title="عنوان تازه")
+        series.refresh_from_db()
+        sync_series(series)
+        title = copy.title
+        copy.refresh_from_db()
+        self.assertEqual(copy.title, title)

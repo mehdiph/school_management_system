@@ -24,6 +24,12 @@
 
 # [Unreleased]
 
+## Fixed (online classes Phase 2 follow-ups)
+
+- Duplicating an occurrence of a weekly online class failed with an error. The copy is now a standalone event, outside the series.
+- The count on «کلاس‌های آنلاین» in the student sidebar covers only events starting within 7 days (new setting `ONLINE_BADGE_DAYS`), plus live and postponed ones. A new weekly class no longer adds all its dates to it.
+- The blog sitemap test no longer fails between 00:00 and 03:30 Tehran time. The sitemap itself was right.
+
 ## Added (online classes Phase 2, Part A)
 
 - Student groups («گروه دانش‌آموزی»): a named list of students of one branch and year, usable as an audience for events, weekly classes and announcements.

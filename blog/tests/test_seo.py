@@ -2,7 +2,8 @@
 
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 from urllib.parse import quote
 from xml.etree import ElementTree
 
@@ -194,9 +195,17 @@ class SitemapTests(BlogFixture):
         self.assertNotIn(f"http://testserver{self.author.get_absolute_url()}", self.locations())
 
     def test_lastmod_follows_the_text(self):
-        post = self.publish(days_ago=3)
-        response = self.get("/sitemap.xml").content.decode()
-        self.assertIn(f"<lastmod>{post.published_dt.date().isoformat()}</lastmod>", response)
+        """The Tehran date, also between 00:00 and 03:30 when UTC is still on the day before."""
+
+        post = self.publish()
+        for field, moment, day in (
+            ("published_at", datetime(2026, 1, 9, 21, 0, tzinfo=dt_timezone.utc), "2026-01-10"),  # 00:30 in Tehran
+            ("published_at", datetime(2026, 1, 10, 9, 0, tzinfo=dt_timezone.utc), "2026-01-10"),
+            ("content_updated_at", datetime(2026, 1, 14, 21, 0, tzinfo=dt_timezone.utc), "2026-01-15"),
+        ):
+            with self.subTest(field=field, moment=moment):
+                Post.objects.filter(pk=post.pk).update(**{field: moment})
+                self.assertIn(f"<lastmod>{day}</lastmod>", self.get("/sitemap.xml").content.decode())
 
 
 class RobotsTests(BlogFixture):
