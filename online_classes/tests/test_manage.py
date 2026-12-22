@@ -63,7 +63,9 @@ class AccessMatrixTests(PanelPageBase, TestCase):
     """Nobody but the author opens a page about an item; nobody but a teacher or supporter opens any page."""
 
     #: Pages without an item: open to both roles (``add`` needs a class).
-    SHARED = {"events", "event_add"}
+    SHARED = {"events", "event_add", "reports"}
+    #: Read-only reports, open to whoever has a class the item reaches (D28; ``test_manage_reports``).
+    REPORTS = {"report_event", "report_announcement"}
 
     def targets(self):
         """``{url name: url args}`` for every page about the teacher's own item."""
@@ -73,7 +75,7 @@ class AccessMatrixTests(PanelPageBase, TestCase):
 
     def test_every_page_is_covered(self):
         names = {pattern.name for pattern in manage_urls.urlpatterns}
-        self.assertEqual(names, self.SHARED | set(self.targets()))
+        self.assertEqual(names, self.SHARED | self.REPORTS | set(self.targets()))
 
     def test_only_the_author_reaches_an_items_pages(self):
         second_maths, _ = self.make_teacher(self.branch_a)
@@ -90,7 +92,7 @@ class AccessMatrixTests(PanelPageBase, TestCase):
         self.assertEqual(self.event.title, "کلاس ریاضی")
 
     def test_other_roles_reach_nothing(self):
-        targets = {**{name: () for name in self.SHARED}, **self.targets()}
+        targets = {**{name: () for name in self.SHARED}, **self.targets(), **{name: (1,) for name in self.REPORTS}}
         others = [self.student_a1.user, make_user(User.Roles.DIRECTOR), make_superuser(), None]
         for user in others:
             self.client.logout()

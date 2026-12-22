@@ -21,7 +21,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from . import audience, permissions, reports, services
 from .manage_forms import EventForm
-from .models import OnlineEvent
+from .models import Announcement, OnlineEvent
 
 ITEMS_PER_PAGE = 20
 
@@ -193,3 +193,46 @@ def exclude(request, kind, pk):
         raise Http404
     messages.success(request, "تغییر مخاطبان ذخیره شد.")
     return redirect(f"{kind.url('_students', item.pk)}?{request.GET.urlencode()}")
+
+
+# ----------------------------------------------------------------------
+# «گزارش کلاس‌های من» (D28): read-only, whoever made the item
+# ----------------------------------------------------------------------
+
+REPORTED = {"event": OnlineEvent, "announcement": Announcement}
+
+
+@panel_page
+@require_GET
+def report_list(request):
+    """Every item that reaches the author's classes; announcements only for a supporter."""
+
+    scope = request.panel_scope
+    about = "announcement" if request.GET.get("about") == "announcement" and not scope.is_teacher else "event"
+    items = permissions.reported_items(scope, REPORTED[about])
+    if about == "event":
+        items = items.select_related("subject", "class_subject__subject").order_by("-start_at", "-pk")
+    else:
+        items = items.order_by("-visible_from", "-pk")
+    return _render(request, "report_list", {
+        "section": "reports", "about": about, "page": Paginator(items, ITEMS_PER_PAGE).get_page(request.GET.get("page")),
+    })
+
+
+@panel_page
+@require_GET
+def report(request, about, pk):
+    """
+    One item's report on the author's own classes: counts, names and Excel,
+    nothing else. No access rows, not even how many are missing: those belong
+    to whoever made the item.
+    """
+
+    scope = request.panel_scope
+    item = get_object_or_404(permissions.reported_items(scope, REPORTED[about]), pk=pk)
+    listed = reports.StudentList(
+        item, request.GET, tracking=_tracking(item), class_ids=scope.report_class_ids(item), national_code=False,
+    )
+    if listed.tracking and request.GET.get("export") == "xlsx":
+        return listed.export()
+    return _render(request, "report", {**listed.context(), "section": "reports", "about": about})

@@ -1,0 +1,38 @@
+{% extends ui.shell %}
+{% load jalali_tags %}
+{# Everything that reaches the author's classes, whoever made it (D28). Links only to the read-only report. #}
+
+{% block heading %}گزارش کلاس‌های من{% endblock %}
+{% block subheading %}{% if scope.is_teacher %}هر کلاس و آزمونی{% else %}هر کلاس، آزمون و اطلاعیه‌ای{% endif %} که به دانش‌آموزان کلاس‌های شما می‌رسد؛ فقط برای دیدن.{% endblock %}
+
+{% block page %}
+{% if not scope.is_teacher %}
+<nav class="om-actions" aria-label="نوع گزارش">
+  <a class="{{ ui.small }}{% if about == 'event' %} om-current{% endif %}" href="?"{% if about == 'event' %} aria-current="true"{% endif %}>کلاس‌ها و آزمون‌ها</a>
+  <a class="{{ ui.small }}{% if about == 'announcement' %} om-current{% endif %}" href="?about=announcement"{% if about == 'announcement' %} aria-current="true"{% endif %}>اطلاعیه‌های «متوجه شدم»</a>
+</nav>
+{% endif %}
+<section class="{{ ui.card }}" aria-label="گزارش‌ها">
+  {% if page.object_list %}
+  <ul class="om-list">
+    {% for item in page %}
+    <li class="om-item">
+      {% if about == 'event' %}
+      <div class="om-item__main">
+        <a class="om-item__title" href="{% url 'online_manage:report_event' item.pk %}">{{ item.title }}</a>
+        <span class="om-item__badges"><span class="{{ ui.badge }}">{{ item.get_event_type_display }}</span>{% if not item.is_scheduled %}<span class="{{ ui.badge_warn }}">{{ item.get_status_display }}</span>{% endif %}</span>
+      </div>
+      <p class="om-item__meta">{% if item.subject %}{{ item.subject.name }} · {% elif item.class_subject %}{{ item.class_subject.subject.name }} · {% endif %}{{ item.start_at|jalali_datetime }}</p>
+      {% else %}
+      <div class="om-item__main"><a class="om-item__title" href="{% url 'online_manage:report_announcement' item.pk %}">{{ item.title }}</a></div>
+      <p class="om-item__meta">از {{ item.visible_from|jalali_datetime }} تا {{ item.visible_until|jalali_datetime }}</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="{{ ui.empty }}"><p>موردی برای کلاس‌های شما نیست.</p></div>
+  {% endif %}
+</section>
+{% include "online_classes/manage/_pages.html" %}
+{% endblock %}

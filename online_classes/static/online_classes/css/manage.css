@@ -157,3 +157,5 @@ a.om-item__title:hover { text-decoration: underline; }
 
     .om-table tbody td::before { content: attr(data-label); color: var(--om-muted); font-size: .8rem; text-align: start; flex: none; }
 }
+
+.om .om-current { border-color: currentColor; font-weight: 700; }
