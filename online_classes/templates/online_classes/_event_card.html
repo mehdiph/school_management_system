@@ -60,11 +60,11 @@
   {% endif %}
 
   {% if card.test_url %}
-    <a class="online-card__test" href="{{ card.test_url }}" target="_blank" rel="noopener noreferrer">آزمایش ورود</a>
+    <a class="online-card__test" href="{% url 'online_classes:join' event.pk %}?test=1" target="_blank" rel="noopener noreferrer">آزمایش ورود</a>
   {% endif %}
 
   {% if card.can_join %}
-    <a class="online-join" href="{{ card.join_url }}" target="_blank" rel="noopener noreferrer"><i class="fas fa-video" aria-hidden="true"></i> ورود به {{ event.get_event_type_display }}</a>
+    <a class="online-join" href="{% url 'online_classes:join' event.pk %}" target="_blank" rel="noopener noreferrer"><i class="fas fa-video" aria-hidden="true"></i> ورود به {{ event.get_event_type_display }}</a>
   {% elif card.is_waiting_to_join %}
     <span class="online-join online-join--off" aria-disabled="true">دکمه‌ی ورود از {{ card.joins_text }} فعال می‌شود</span>
   {% endif %}

@@ -8,7 +8,9 @@ branches and changes only items wholly inside them (D23). Secrets show as
 click that is written to the admin history (D15).
 """
 
+from dataclasses import dataclass
 from datetime import timedelta
+from io import BytesIO
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -28,6 +30,9 @@ from django.utils.html import format_html
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
+from openpyxl import Workbook
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
 
 from core.moments import to_utc, utc_now
 from core.services import access
@@ -43,9 +48,10 @@ from .forms import (
     AccessImportForm, AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm, OnlineSeriesAdminForm,
     StudentGroupAdminForm,
 )
-from .import_template import build_template
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
+from .import_template import build_template, write_text_cell
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlineEventOpen, OnlinePlatform, OnlineSeries, StudentGroup
 from .models.access import owner_field
+from .models.open import OPEN_REPORT_PERMISSION
 
 IMPORT_SESSION_KEY = "online_classes_access_import"
 MASK = importer.MASK
@@ -175,6 +181,38 @@ class StampsMixin:
         return jalali_datetime(obj.updated_at) if obj.pk else "—"
 
 
+@dataclass
+class Tracking:
+    """
+    A per-student report on an item's audience (Phase 2, D14, D15): who opened
+    an event's link, who acknowledged a banner. Branch-scoped like the rest of
+    the list page; shown to superusers and to staff with ``view_open_report``.
+    """
+
+    rows: object                 # the item's rows: a queryset with ``student``
+    done_label: str              # «باز کرده»
+    not_done_label: str          # «باز نکرده»
+    fields: tuple                # ((field, column label), ...): first is set on every row
+    note: str = ""
+    slug: str = "opens"
+
+    @property
+    def field_names(self):
+        return tuple(name for name, _ in self.fields)
+
+
+def may_see_tracking(request):
+    return request.user.is_superuser or request.user.has_perm(OPEN_REPORT_PERMISSION)
+
+
+def _tracked_cell(value):
+    if value is None:
+        return ""
+    if isinstance(value, int):
+        return fa_digits(value)
+    return jalali_datetime(value)
+
+
 class AudienceAdminMixin(StampsMixin):
     """
     Branches, grades and classes are checkboxes (a few dozen at most). Students
@@ -253,6 +291,14 @@ class AudienceAdminMixin(StampsMixin):
 
         return None
 
+    def tracking_for(self, obj):
+        """The item's ``Tracking`` (opens, acknowledgements), or ``None``."""
+
+        return None
+
+    def report_tracking(self, request, obj):
+        return self.tracking_for(obj) if may_see_tracking(request) else None
+
     def students_url(self, obj):
         return reverse(f"admin:{self.opts.app_label}_{self.opts.model_name}_students", args=[obj.pk])
 
@@ -260,8 +306,12 @@ class AudienceAdminMixin(StampsMixin):
         context = {"has_targets": audience.has_targets(obj), "scoped": not request.user.is_superuser}
         if context["has_targets"]:
             event = self.report_event(obj)
+            tracking = self.report_tracking(request, obj)
             context.update(
-                counts=audience.breakdown(obj, self.scope_branch_ids(request), event),
+                tracking=tracking,
+                counts=audience.breakdown(
+                    obj, self.scope_branch_ids(request), event, tracked=tracking.rows if tracking else None
+                ),
                 students_url=self.students_url(obj),
                 rows_url=(
                     reverse("admin:online_classes_onlineeventaccess_changelist")
@@ -296,11 +346,13 @@ class AudienceAdminMixin(StampsMixin):
             raise PermissionDenied
 
         event = self.report_event(item)
+        tracking = self.report_tracking(request, item)
+        tracked = tracking.rows if tracking else None
         branch_ids = self.scope_branch_ids(request)
-        counts = audience.breakdown(item, branch_ids, event)
-        enrollments = audience.students(item, branch_ids, event).select_related(
-            "student__user", "school_class__grade", "school_class__branch"
-        )
+        counts = audience.breakdown(item, branch_ids, event, tracked=tracked)
+        enrollments = audience.students(
+            item, branch_ids, event, tracked=tracked, tracked_fields=tracking.field_names if tracking else ()
+        ).select_related("student__user", "school_class__grade", "school_class__branch")
 
         query = normalize(request.GET.get("q", ""))
         for bit in query.split():
@@ -322,6 +374,15 @@ class AudienceAdminMixin(StampsMixin):
             enrollments = enrollments.filter(access_id__isnull=True)
         else:
             access_filter = ""
+        tracked_filter = request.GET.get("tracked", "") if tracking else ""
+        if tracked_filter in ("done", "not"):
+            first = f"tracked_{tracking.field_names[0]}"
+            enrollments = enrollments.filter(**{f"{first}__isnull": tracked_filter == "not"})
+        else:
+            tracked_filter = ""
+
+        if tracking and request.GET.get("export") == "xlsx":
+            return self.tracking_export(item, tracking, enrollments)
 
         page = Paginator(enrollments, STUDENTS_PER_PAGE).get_page(request.GET.get("p"))
         here = request.get_full_path()
@@ -336,6 +397,8 @@ class AudienceAdminMixin(StampsMixin):
         for enrollment in page:
             row = rows_by_id.get(getattr(enrollment, "access_id", None))
             line = {"enrollment": enrollment, "row": row, "stored": _stored(row) if row else ""}
+            if tracking:
+                line["tracked"] = [_tracked_cell(getattr(enrollment, f"tracked_{name}")) for name in tracking.field_names]
             if row is not None and may_change:
                 line["row_url"] = reverse("admin:online_classes_onlineeventaccess_change", args=[row.pk]) + "?" + urlencode({"next": here})
             elif event is not None and row is None and can_add:
@@ -344,9 +407,14 @@ class AudienceAdminMixin(StampsMixin):
                 )
             lines.append(line)
 
+        filters = {
+            key: value
+            for key, value in (("q", query), ("class", class_id), ("access", access_filter), ("tracked", tracked_filter))
+            if value
+        }
+
         def page_url(number):
-            params = {key: value for key, value in (("q", query), ("class", class_id), ("access", access_filter)) if value}
-            return "?" + urlencode({**params, "p": number})
+            return "?" + urlencode({**filters, "p": number})
 
         return render(request, "admin/online_classes/audience_students.html", {
             **self.admin_site.each_context(request),
@@ -363,8 +431,41 @@ class AudienceAdminMixin(StampsMixin):
             "query": query,
             "class_id": class_id,
             "access_filter": access_filter,
+            "tracking": tracking,
+            "tracked_filter": tracked_filter,
+            "export_url": "?" + urlencode({**filters, "export": "xlsx"}) if tracking else "",
             "change_url": reverse(f"admin:{self.opts.app_label}_{self.opts.model_name}_change", args=[item.pk]),
         })
+
+    def tracking_export(self, item, tracking, enrollments):
+        """«خروجی اکسل»: the list's current filters, every page; names and codes only as text cells."""
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = tracking.done_label
+        sheet.sheet_view.rightToLeft = True
+        header = ["نام دانش‌آموز", "کد دانش‌آموزی", "کد ملی", "کلاس", *[label for _, label in tracking.fields]]
+        for column, title in enumerate(header, start=1):
+            sheet.cell(row=1, column=column, value=title).font = Font(bold=True)
+            sheet.column_dimensions[get_column_letter(column)].width = 22
+        for number, enrollment in enumerate(enrollments.iterator(chunk_size=500), start=2):
+            student, school_class = enrollment.student, enrollment.school_class
+            cells = [
+                student.user.get_full_name(), student.student_code or "", student.user.national_code or "",
+                f"{school_class.grade.name} {school_class.section} · {school_class.branch.name}",
+                *[_tracked_cell(getattr(enrollment, f"tracked_{name}")) for name in tracking.field_names],
+            ]
+            for column, value in enumerate(cells, start=1):
+                write_text_cell(sheet, number, column, value)
+        if tracking.note:
+            sheet.cell(row=sheet.max_row + 2, column=1, value=tracking.note)
+        buffer = BytesIO()
+        workbook.save(buffer)
+        response = HttpResponse(
+            buffer.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        response["Content-Disposition"] = f'attachment; filename="online-{tracking.slug}-{self.opts.model_name}-{item.pk}.xlsx"'
+        return response
 
     @admin.display(description="مخاطبان")
     def audience_summary(self, obj):
@@ -1003,6 +1104,17 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
 
     def report_event(self, obj):
         return obj if obj.access_mode == OnlineEvent.AccessMode.PERSONAL else None
+
+    def tracking_for(self, obj):
+        if obj.access_mode == OnlineEvent.AccessMode.INFO:
+            return None
+        return Tracking(
+            rows=OnlineEventOpen.objects.filter(event=obj),
+            done_label="باز کرده",
+            not_done_label="باز نکرده",
+            fields=(("first_opened_at", "اولین باز کردن"), ("last_opened_at", "آخرین باز کردن"), ("count", "تعداد")),
+            note="باز کردن لینک به معنی حضور در کلاس نیست.",
+        )
 
     def save_model(self, request, obj, form, change):
         # An occurrence edited on its own leaves its series (D2); a status set by hand leaves the calendar (D5).

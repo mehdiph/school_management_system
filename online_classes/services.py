@@ -1,10 +1,11 @@
 """Writes and rules of online classes; admin pages and the importer call these."""
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from . import audience, changes
-from .models import AnnouncementDismissal, OnlineEvent, OnlineEventAccess
+from .models import AnnouncementDismissal, OnlineEvent, OnlineEventAccess, OnlineEventOpen
 
 COPY_SUFFIX = " (کپی)"
 
@@ -34,6 +35,18 @@ def duplicate_event(event, user=None):
     for field in audience.ALL_TARGET_FIELDS:
         getattr(copy, field).set(getattr(event, field).all())
     return copy
+
+
+def record_open(event, student_profile):
+    """One more open of the event's link by the student (D13): one row per pair, counted with ``F()``."""
+
+    now = timezone.now()
+    row, created = OnlineEventOpen.objects.get_or_create(
+        event=event, student=student_profile, defaults={"first_opened_at": now, "last_opened_at": now}
+    )
+    if not created:
+        OnlineEventOpen.objects.filter(pk=row.pk).update(count=F("count") + 1, last_opened_at=now)
+    return row
 
 
 def mark_seen(cards, student_id):

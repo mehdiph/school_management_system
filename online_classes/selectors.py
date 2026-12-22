@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.db.models import Q
+from django.http import Http404
 from django.utils import timezone
 
 from core.templatetags.jalali_tags import fa_digits, format_jalali
@@ -302,6 +303,57 @@ def unseen_count(student_profile):
     now = timezone.now()
     events = changes.marks(audience.visible_to(_events_plain().current_or_coming(), enrollment), enrollment.student_id)
     return sum(1 for event in events if changes.is_new(event, now) or changes.changed_kinds(event))
+
+
+@dataclass
+class JoinTarget:
+    """Where «ورود» goes (D13): the link, or the student's own page with why not."""
+
+    card: EventCard
+    url: str = ""
+    refusal: str = ""
+
+
+def join_target(student_profile, pk, test=False):
+    """
+    The rules of the card, applied to one event: ``Http404`` outside the
+    student's audience or without a current enrolment; otherwise a
+    ``JoinTarget`` with the link, or the plain reason there is none.
+    ``test`` («آزمایش ورود») follows the credentials window instead.
+    """
+
+    enrollment = current_enrollment(student_profile)
+    if enrollment is None:
+        raise Http404
+    event = audience.visible_to(_events(), enrollment).filter(pk=pk).first()
+    if event is None:
+        raise Http404
+    now = timezone.now()
+    card = _cards([event], enrollment, now)[0]
+    noun = event.kind_noun
+    target = JoinTarget(card=card)
+    if event.is_cancelled:
+        target.refusal = f"این {noun} لغو شده است."
+    elif event.is_postponed:
+        target.refusal = f"این {noun} به تعویق افتاده است؛ زمان جدید اعلام می‌شود."
+    elif card.state == OnlineEvent.State.ENDED:
+        target.refusal = f"این {noun} تمام شده است."
+    elif card.is_info_only:
+        target.refusal = "این برنامه لینک ورود ندارد."
+    elif card.is_personal and not card.has_row:
+        target.refusal = "لینک شما هنوز ثبت نشده؛ با مدرسه تماس بگیرید."
+    elif card.credentials_failed:
+        target.refusal = "اطلاعات ورود شما باز نشد؛ با مدرسه تماس بگیرید."
+    else:
+        # The card's own links: set only inside the join window (or, for a test, the credentials window).
+        target.url = (card.test_url or card.join_url) if test else card.join_url
+        if target.url:
+            pass
+        elif not (card.has_personal_link or event.join_url):
+            target.refusal = "این برنامه لینک ورود ندارد."
+        else:
+            target.refusal = f"زمان ورود به این {noun} هنوز نرسیده است."
+    return target
 
 
 def refresh_seconds(cards):

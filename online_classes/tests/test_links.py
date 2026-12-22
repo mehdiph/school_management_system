@@ -367,12 +367,12 @@ class StudentPageTests(SchoolMixin, TestCase):
         OnlineEvent.objects.filter(pk=event.pk).update(join_url=PASTED)
         OnlinePlatform.objects.filter(pk=platform.pk).update(support_url=RLM + "https://example.com/help" + LRM)
         response = self.client.get(reverse("online_classes:online"), {"tab": "today"})
-        self.assertContains(response, f'href="{REPORTED}"')
         self.assertContains(response, 'href="https://example.com/help"')
         self.assertNotContains(response, RLM)
+        # The join view (Phase 2, D13) redirects to the cleaned link.
+        self.assertEqual(self.client.get(reverse("online_classes:join", args=[event.pk]))["Location"], REPORTED)
 
     def test_personal_link(self):
         event = make_event(access_mode=PERSONAL, start_at=NOW - timedelta(minutes=5))
         make_access(event, self.student_a1, url=PASTED)
-        response = self.client.get(reverse("online_classes:online"), {"tab": "today"})
-        self.assertContains(response, f'href="{REPORTED}"')
+        self.assertEqual(self.client.get(reverse("online_classes:join", args=[event.pk]))["Location"], REPORTED)

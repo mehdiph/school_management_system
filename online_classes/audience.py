@@ -163,6 +163,8 @@ class ClassCount:
     branch: str
     total: int
     missing: int = 0
+    #: Students with a tracked row: opened the link (D14) or acknowledged the banner (D15).
+    done: int = 0
 
     @property
     def label(self):
@@ -175,6 +177,7 @@ class Breakdown:
 
     classes: list = field(default_factory=list)
     with_access: bool = False
+    tracked: bool = False
 
     @property
     def total(self):
@@ -188,17 +191,29 @@ class Breakdown:
     def with_row(self):
         return self.total - self.missing
 
+    @property
+    def done(self):
+        return sum(row.done for row in self.classes)
 
-def breakdown(item, branch_ids=None, event=None):
+    @property
+    def not_done(self):
+        return self.total - self.done
+
+
+def breakdown(item, branch_ids=None, event=None, tracked=None):
     """
     One aggregate query, whatever the audience size. ``event``: a personal
     event or series, to count who has no access row (an occurrence counts its
     series' rows too); rows of students outside the audience aren't counted.
+    ``tracked``: rows with a ``student`` (opens, acknowledgements) to count
+    who has one, in the same query (Phase 2, D14, D15).
     """
 
     counts = {"total": Count("pk")}
     if event is not None:
         counts["missing"] = Count("pk", filter=~Q(_has_row(event)))
+    if tracked is not None:
+        counts["done"] = Count("pk", filter=Q(Exists(tracked.filter(student=OuterRef("student_id")))))
     rows = (
         _scoped(item, branch_ids)
         .order_by()
@@ -221,18 +236,21 @@ def breakdown(item, branch_ids=None, event=None):
                 branch=row["school_class__branch__name"],
                 total=row["total"],
                 missing=row.get("missing", 0),
+                done=row.get("done", 0),
             )
             for row in rows
         ],
         with_access=event is not None,
+        tracked=tracked is not None,
     )
 
 
-def students(item, branch_ids=None, event=None):
+def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=()):
     """
     The list page's enrolments, ordered by class and name. With ``event``, each
     carries ``access_id`` (its row, or ``None``), so a page costs no query per
-    student.
+    student. With ``tracked`` (opens or acknowledgements), each carries
+    ``tracked_<field>`` for every one of ``tracked_fields``, ``None`` without a row.
     """
 
     enrollments = _scoped(item, branch_ids).order_by(
@@ -246,6 +264,11 @@ def students(item, branch_ids=None, event=None):
             OnlineEventAccess.objects.applying_to(event).filter(student=OuterRef("student_id"))
             .own_first().values("pk")[:1]
         ))
+    if tracked is not None:
+        mine = tracked.filter(student=OuterRef("student_id"))
+        enrollments = enrollments.annotate(**{
+            f"tracked_{name}": Subquery(mine.values(name)[:1]) for name in tracked_fields
+        })
     return enrollments
 
 
