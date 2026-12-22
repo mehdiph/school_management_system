@@ -13,6 +13,7 @@ from django.utils.html import format_html
 
 from core.moments import format_jalali_datetime, parse_jalali_datetime
 from core.services import access
+from core.templatetags.jalali_tags import fa_digits
 from school.models import Branch, Grade, SchoolClass
 from student.models.student_enrollment import StudentEnrollment
 from student.models.student_profile import StudentProfile
@@ -132,6 +133,15 @@ class AudienceFormMixin:
 class OnlineEventAdminForm(AudienceFormMixin, forms.ModelForm):
     start_at = MomentField(label="شروع", help_text=MOMENT_HELP)
     end_at = MomentField(label="پایان", help_text=MOMENT_HELP)
+    #: Listed only for admins with ``add_announcement``, on the change page (D12).
+    urgent_announcement = forms.BooleanField(
+        label="ساختن اطلاعیه‌ی فوری برای مخاطبان این رویداد",
+        required=False,
+    )
+    URGENT_HELP = (
+        "فقط اگر زمان، لینک یا وضعیت تغییر کند و رویداد در {hours} ساعت آینده شروع شود ساخته می‌شود؛ "
+        "اطلاعیه تا پایان رویداد نمایش داده می‌شود و هیچ لینک یا رمزی در آن نیست."
+    )
 
     class Meta:
         model = OnlineEvent
@@ -143,6 +153,10 @@ class OnlineEventAdminForm(AudienceFormMixin, forms.ModelForm):
         if "platform" in self.fields:
             current = self.instance.platform_id
             self.fields["platform"].queryset = OnlinePlatform.objects.filter(Q(is_active=True) | Q(pk=current))
+        if "urgent_announcement" in self.fields:
+            from .changes import urgent_hours
+
+            self.fields["urgent_announcement"].help_text = self.URGENT_HELP.format(hours=fa_digits(urgent_hours()))
 
     def clean(self):
         cleaned = super().clean()
@@ -373,6 +387,14 @@ class OnlineEventAccessForm(forms.ModelForm):
         if not has_input and not has_stored:
             raise ValidationError("لینک، نام کاربری، رمز یا کد لازم است؛ فقط «توضیح» کافی نیست.")
         return cleaned
+
+    @property
+    def changes_way_in(self):
+        """A new row, or a new link, password, code or username: the student should notice (D9). Ask before saving."""
+
+        if not self.instance.pk or "username" in self.changed_data:
+            return True
+        return any(self.cleaned_data.get(name) for name in ("url", "password", "access_code"))
 
     def save(self, commit=True):
         self.instance.set_secrets(

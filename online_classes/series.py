@@ -31,7 +31,7 @@ from academic_calendar.services import Closures
 from core.moments import as_datetime, to_utc
 from school.models import SchoolClass
 
-from . import audience
+from . import audience, changes
 from .models import OnlineEvent, OnlineSeries
 
 STATUS_NOTE_MAX = OnlineEvent._meta.get_field("status_note").max_length
@@ -69,7 +69,7 @@ class SyncReport:
     notes: list = field(default_factory=list)
     #: Detached future occurrences whose date is no longer in the series (D2): kept, for the admin to decide.
     detached_dropped: list = field(default_factory=list)
-    #: ``(event, before)`` for every occurrence whose time, link or status changed, for the change log (§3).
+    #: ``(event, before)`` for every occurrence written; already in the change log (§3) when returned.
     changes: list = field(default_factory=list)
 
     @property
@@ -218,6 +218,7 @@ def sync_series(series, now=None):
             audience_targets.append(event)
 
         _copy_targets(series, audience_targets)
+        changes.record_many(report.changes, changes.Source.SERIES)
         future = [
             event for event in series.occurrences.select_related("series").filter(is_active=True)
             if as_datetime(event.start_at) > now
@@ -330,6 +331,7 @@ def apply_closures(events):
             event.save(update_fields=["status", "status_note", "closure", "updated_at"])
             report.restored += 1
             report.changes.append((event, before))
+    changes.record_many(report.changes, changes.Source.CALENDAR)
     return report
 
 

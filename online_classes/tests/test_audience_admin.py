@@ -163,7 +163,8 @@ class PageSummaryTests(AdminBase, TestCase):
         self.assertEqual(measure(), small)
         # Locked: event page, announcement page. Phase 2 groups added one prefetch per load of the item; the
         # event page loads it twice (``OnlineEventAdmin.change_view`` and Django's own), so 25 -> 27, 19 -> 20.
-        self.assertEqual(small, [27, 20])
+        # Phase 2 §3 added the event page's «تغییرات اخیر», one query whatever their number: 27 -> 28.
+        self.assertEqual(small, [28, 20])
 
 
 class ListPageTests(AdminBase, TestCase):

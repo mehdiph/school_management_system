@@ -3,7 +3,7 @@
 from django.db import transaction
 from django.utils import timezone
 
-from . import audience
+from . import audience, changes
 from .models import AnnouncementDismissal, OnlineEvent, OnlineEventAccess
 
 COPY_SUFFIX = " (کپی)"
@@ -34,6 +34,12 @@ def duplicate_event(event, user=None):
     for field in audience.ALL_TARGET_FIELDS:
         getattr(copy, field).set(getattr(event, field).all())
     return copy
+
+
+def mark_seen(cards, student_id):
+    """The student has now seen the new or changed cards of a page (D10): one upsert, or nothing."""
+
+    return changes.mark_seen([card.event for card in cards if card.is_marked], student_id)
 
 
 def dismiss(announcement, student_profile):
@@ -84,6 +90,7 @@ def save_access_import(plan, user=None):
     }
 
     created = updated = 0
+    noticed = []
     for item in plan.rows_to_save:
         row = existing.get(item.student.pk)
         if row is None:
@@ -92,9 +99,15 @@ def save_access_import(plan, user=None):
             created += 1
         else:
             updated += 1
+        way_in = row.pk is None or bool(item.url or item.password or item.access_code) or (
+            bool(item.username) and item.username != row.username
+        )
         row.set_secrets(url=item.url, password=item.password, access_code=item.access_code)
         row.username = item.username or row.username
         row.note = item.note or row.note
         row.updated_by = user
         row.save()
+        if way_in:
+            noticed.append(row)  # D9; a note alone is not a change
+    changes.record_access_many(noticed, user=user)
     return created, updated

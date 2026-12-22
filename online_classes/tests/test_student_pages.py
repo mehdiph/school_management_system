@@ -617,7 +617,9 @@ class AnnouncementTests(ClockMixin, TestCase):
         self.assertEqual(self.client.post(url).status_code, 204)
 
 
-LOCKED_PAGE_QUERIES = 13
+#: Phase 2 added the sidebar badge, read lazily: the current enrolment, then one events query (D11), so 13 -> 15.
+#: A load showing new or changed cards adds one write (the «دیده شد» upsert, D10); the locked load shows none.
+LOCKED_PAGE_QUERIES = 15
 
 
 class QueryCountTests(ClockMixin, TestCase):
@@ -648,9 +650,12 @@ class QueryCountTests(ClockMixin, TestCase):
 
     def test_page_does_not_grow_with_the_data(self):
         self._seed(1)
-        self.page()  # the first request also fills the site-wide caches
+        self.page()  # the first request also fills the site-wide caches, and marks the cards seen
         small = self._count(ONLINE, tab="today")
         self._seed(30)
+        # 30 new cards: one upsert marks them all seen (D10), whatever their number...
+        self.assertEqual(self._count(ONLINE, tab="today"), small + 1)
+        # ...and the next load has nothing to write.
         self.assertEqual(self._count(ONLINE, tab="today"), small)
 
     def test_dashboard_does_not_grow_with_the_data(self):

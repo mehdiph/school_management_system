@@ -18,7 +18,10 @@ def online_page(request):
     tab = request.GET.get("tab", Tab.TODAY)
     if tab not in Tab.values:
         raise Http404
-    context = selectors.online_page(request.user.student_profile, tab)
+    profile = request.user.student_profile
+    context = selectors.online_page(profile, tab)
+    # Shown now, so seen: the marks go on the next load (D10). The dashboard never clears them.
+    services.mark_seen(context["cards"], profile.pk)
     template = "online_classes/_page_list.html" if request.GET.get("partial") == "1" else "online_classes/online_page.html"
     return render(request, template, context)
 

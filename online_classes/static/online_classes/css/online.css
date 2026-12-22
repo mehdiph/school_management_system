@@ -58,6 +58,9 @@
 .online-card__title { flex: 1; min-width: 0; }
 .online-card__title h3 { font-size: 1rem; overflow-wrap: anywhere; }
 .online-card__title p { font-size: 0.8rem; color: #777; overflow-wrap: anywhere; }
+/* «جدید» / «تغییر کرد: …» since the student last saw the card (Phase 2, D10). */
+.online-card__title .online-mark { display: inline-block; margin-top: 4px; font-size: 0.72rem; font-weight: 600; border-radius: 10px; padding: 2px 8px; background: var(--warning-bg); color: var(--warning-text); }
+.online-card__title .online-mark--new { background: var(--primary-lighter); color: var(--primary-darker); }
 .online-card__time { font-size: 0.9rem; color: #444; }
 .online-card__time i { color: #ef7e41; }
 .online-card__countdown { font-size: 0.85rem; font-weight: 600; color: var(--primary-darker); }

@@ -6,7 +6,7 @@ it may be shown, so it can't reach a template too early (D11, D12).
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.db.models import Q
@@ -16,7 +16,7 @@ from core.templatetags.jalali_tags import fa_digits, format_jalali
 from school.colors import is_hex_color, safe_hex
 from student.selectors import current_enrollment
 
-from . import audience, crypto
+from . import audience, changes, crypto
 from .models import Announcement, OnlineEvent, OnlineEventAccess
 from .models.event import Tab
 from .validators import safe_https_url
@@ -66,10 +66,21 @@ class EventCard:
     has_row: bool = False
     has_personal_link: bool = False
     credentials_failed: bool = False
+    #: «جدید», or what «تغییر کرد» since the student last saw it (Phase 2, D10); never on an ended card.
+    is_new: bool = False
+    changed: list = field(default_factory=list)
 
     @property
     def state(self):
         return self.event.state_at(self.now)
+
+    @property
+    def is_marked(self):
+        return self.is_new or bool(self.changed)
+
+    @property
+    def changed_text(self):
+        return "، ".join(self.changed)
 
     @property
     def is_live(self):
@@ -198,6 +209,12 @@ def _events():
     return OnlineEvent.objects.visible().select_related("platform", "subject")
 
 
+def _events_plain():
+    """Only what the badge reads: no description, no joins."""
+
+    return OnlineEvent.objects.visible().only("pk", "created_at", "start_at", "end_at", "status")
+
+
 def _attach_access(card, row):
     """Copies a row into its card, decrypting only what may be shown right now."""
 
@@ -228,6 +245,10 @@ def _attach_access(card, row):
 
 def _cards(events, enrollment, now):
     cards = [EventCard(event=event, now=now) for event in events]
+    for card in cards:
+        if card.state != OnlineEvent.State.ENDED or card.event.is_postponed:
+            card.is_new = changes.is_new(card.event, now)
+            card.changed = [] if card.is_new else changes.changed_kinds(card.event)
 
     personal = {card.event.pk: card for card in cards if card.is_personal}
     if personal:
@@ -257,7 +278,7 @@ def event_cards(enrollment, tab):
     """The cards of one tab of ``/student/online/``: two queries at most."""
 
     now = timezone.now()
-    events = audience.visible_to(_events().in_tab(tab).in_order(tab), enrollment)
+    events = changes.marks(audience.visible_to(_events().in_tab(tab).in_order(tab), enrollment), enrollment.student_id)
     return _cards(events, enrollment, now)
 
 
@@ -265,8 +286,22 @@ def dashboard_cards(enrollment):
     """The dashboard's card: live first, then today's, then the next few."""
 
     now = timezone.now()
-    events = audience.visible_to(_events().current_or_coming().in_order(), enrollment)
+    events = changes.marks(audience.visible_to(_events().current_or_coming().in_order(), enrollment), enrollment.student_id)
     return _cards(events[:settings.ONLINE_DASHBOARD_ITEMS], enrollment, now)
+
+
+def unseen_count(student_profile):
+    """
+    The sidebar badge (D11): today's and upcoming events, not ended, that are
+    new or changed for the student. Two queries: the enrolment, then the events.
+    """
+
+    enrollment = current_enrollment(student_profile)
+    if enrollment is None:
+        return 0
+    now = timezone.now()
+    events = changes.marks(audience.visible_to(_events_plain().current_or_coming(), enrollment), enrollment.student_id)
+    return sum(1 for event in events if changes.is_new(event, now) or changes.changed_kinds(event))
 
 
 def refresh_seconds(cards):

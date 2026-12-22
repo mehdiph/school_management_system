@@ -37,7 +37,7 @@ from school.models import Branch, Grade
 from student.models.student_enrollment import StudentEnrollment
 from student.models.student_profile import StudentProfile
 
-from . import audience, crypto, importer, series as series_sync, services
+from . import audience, changes, crypto, importer, series as series_sync, services
 from .pickers import URL_NAME as STUDENT_AUTOCOMPLETE, StudentAutocompleteView, StudentPicker, StudentsPicker
 from .forms import (
     AccessImportForm, AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm, OnlineSeriesAdminForm,
@@ -739,6 +739,12 @@ class OnlineEventAccessAdmin(StampsMixin, AccessFormMixin, admin.ModelAdmin):
         self.message_user(request, message, messages.SUCCESS)
         return HttpResponseRedirect(target)
 
+    def save_model(self, request, obj, form, change):
+        way_in = form.changes_way_in
+        super().save_model(request, obj, form, change)
+        if way_in:
+            changes.record_access(obj, user=request.user)  # D9; a series row: its future occurrences (D3)
+
     def response_add(self, request, obj, post_url_continue=None):
         back = self._redirect_back(request, obj, f"ردیف دسترسی «{obj.student}» ثبت شد.")
         return back or super().response_add(request, obj, post_url_continue)
@@ -1007,7 +1013,47 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
             if changed & {"status", "status_note"}:
                 obj.status_by_hand = True
                 obj.closure = None
+        before = changes.snapshot(OnlineEvent.objects.get(pk=obj.pk)) if change else None
         super().save_model(request, obj, form, change)
+        # The change log (D9); the urgent offer reads it once the audience is saved (D12).
+        form.changed_kinds = changes.record(obj, before, user=request.user) if before is not None else []
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = super().get_fieldsets(request, obj)
+        if obj is None or not request.user.has_perm("online_classes.add_announcement"):
+            return fieldsets
+        return tuple(
+            (name, {**options, "fields": (*options["fields"], "urgent_announcement")}) if name == "وضعیت" else (name, options)
+            for name, options in fieldsets
+        )
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        if not form.cleaned_data.get("urgent_announcement"):
+            return
+        if not request.user.has_perm("online_classes.add_announcement"):
+            raise PermissionDenied
+        event = form.instance
+        kinds = getattr(form, "changed_kinds", [])
+        refusal = changes.urgent_refusal(event, kinds)
+        if refusal:
+            self.message_user(request, refusal, messages.WARNING)
+            return
+        changes.urgent_banner(event, kinds, user=request.user)
+        self.message_user(request, "اطلاعیه‌ی فوری برای مخاطبان این رویداد ساخته شد و تا پایان رویداد نمایش داده می‌شود.", messages.SUCCESS)
+
+    def save_formset(self, request, form, formset, change):
+        """New or changed personal rows go into the change log, for that student only (D9)."""
+
+        changed = [
+            item for item in formset.forms
+            if item.has_changed() and not formset._should_delete_form(item) and getattr(item, "changes_way_in", False)
+            and item.is_valid()
+        ]
+        super().save_formset(request, form, formset, change)
+        for item in changed:
+            if item.instance.pk:
+                changes.record_access(item.instance, user=request.user)
 
     @admin.display(description="سری")
     def series_info(self, obj):
@@ -1120,6 +1166,7 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
         extra["can_reattach"] = bool(
             obj is not None and obj.series_id and obj.detached and self.has_change_permission(request, obj)
         )
+        extra["recent_changes"] = changes.recent(obj) if obj is not None else []
         extra["can_announce"] = request.user.has_perm("online_classes.add_announcement")
         return super().change_view(request, object_id, form_url, extra)
 

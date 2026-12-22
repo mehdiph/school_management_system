@@ -377,10 +377,10 @@ commit: the series admin, the access admin and the closure sync touch the same f
 | Step | State | Commit |
 |---|---|---|
 | §2 Groups: model, `groups` target and term in `audience.py`, branch rules, scoped pickers, group admin and member list (migration 0003) | done | `34a4bcc` |
-| §1 Series: model, occurrences, generation on save, detach / «برگرداندن به سری», `sync_online_series` (migration 0004) | done | series commit |
-| §1 Series-level access rows (owner field, import, list page, add page, reveal, re-encryption; migration 0005). The change-log entries of D3 come with §3 | done | series commit |
-| §1 Closures through `closures_synced` (by type, `cancel_on_unplanned`, partial warning) | done | series commit |
-| §3 Change log, «جدید» / «تغییر کرد», sidebar badge, urgent banner offer | to do | |
+| §1 Series: model, occurrences, generation on save, detach / «برگرداندن به سری», `sync_online_series` (migration 0004) | done | `4e62a95` |
+| §1 Series-level access rows (owner field, import, list page, add page, reveal, re-encryption; migration 0005). The change-log entries of D3 come with §3 | done | `4e62a95` |
+| §1 Closures through `closures_synced` (by type, `cancel_on_unplanned`, partial warning) | done | `4e62a95` |
+| §3 Change log, «جدید» / «تغییر کرد», sidebar badge, urgent banner offer (migration 0006) | done | §3 commit |
 | §4 Join view, opens, open report and Excel | to do | |
 | §5 Acknowledgements and their report | to do | |
 | Docs, report, full PostgreSQL and SQLite runs, browser check | to do | |

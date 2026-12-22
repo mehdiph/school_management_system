@@ -1,6 +1,7 @@
 from .access import OnlineEventAccess
 from .announcement import Announcement, AnnouncementDismissal
 from .audience import AudienceTargets
+from .change import OnlineEventChange, OnlineEventSeen
 from .event import OnlineEvent
 from .group import StudentGroup
 from .platform import OnlinePlatform
@@ -12,6 +13,8 @@ __all__ = [
     "AudienceTargets",
     "OnlineEvent",
     "OnlineEventAccess",
+    "OnlineEventChange",
+    "OnlineEventSeen",
     "OnlinePlatform",
     "OnlineSeries",
     "StudentGroup",

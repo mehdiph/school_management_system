@@ -80,6 +80,14 @@ class EventDetails(models.Model):
         abstract = True
 
     @property
+    def kind_noun(self):
+        """«کلاس», «آزمون» or «جلسه» for the student's messages; «برنامه» for anything else."""
+
+        if self.event_type == self.EventType.OTHER:
+            return "برنامه"
+        return self.EventType(self.event_type).label
+
+    @property
     def is_personal(self):
         return self.access_mode == self.AccessMode.PERSONAL
 
