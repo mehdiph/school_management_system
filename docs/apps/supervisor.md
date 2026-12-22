@@ -73,6 +73,8 @@ Rules:
 
 The sidebar items «جلسات آموزشی» and «معلمان من» (`template/partials/sidebar.html`) link to the last two pages; «حضور و غیاب» links to the daily attendance page. The sheet itself is `/attendance/daily/<class id>/?date=` (attendance app). «جلسات آموزشی» stays active on the timeline and session detail pages.
 
+«کلاس‌های آنلاین» links to `/online/manage/`, which belongs to `online_classes` (`docs/apps/online_classes.md` §11): the supporter's own online events and announcements for their assigned classes, and read-only reports on everything that reaches those classes.
+
 ### Academic calendar (holidays)
 
 Holiday sessions (status `HL`, created by the academic calendar for closed slots) are **never counted** here and closed slots are **never expected** (all through `academic_calendar.services`; see [academic_calendar.md §8.3](academic_calendar.md#83-supervisor)):

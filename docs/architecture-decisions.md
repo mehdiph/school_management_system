@@ -734,6 +734,36 @@ The school runs the same online class every week, edits it as a whole and expect
 
 ---
 
+# ADR-029: Teachers and Supporters Schedule Online Classes for Their Own Classes Only; Ownership and Reporting Are Two Separate Rules, and Panels Never Reveal a Secret
+
+**Status:** Accepted (2026-12-23, online classes Phase 2, Part B; plan `docs/plans/2026-11-online-classes-phase2-plan.md` §6).
+
+## Context
+
+Only admins could schedule online classes. The code behind the admin is scoped by branch and skips its checks for a superuser, which is far wider than a teacher's classes: reused unchanged, a forged id would reach any class of the branch, and the Excel preview would print names from it.
+
+## Decision
+
+**One scope object, passed in.** `online_classes.permissions.PanelScope` holds the author's classes of the current year (a teacher's active class subjects, a supporter's `SupervisorScope`). Forms and the importer take it as an argument; without one they behave as the admin always has. `is_superuser` and permissions never widen it.
+
+**Changing and seeing are different rules.** An author may change an item only if they made it, it isn't an occurrence of a series, and its audience is classes of theirs and nothing else (`own_items`). They may see a read-only report on any active item that reaches their classes (`reported_items`), for those classes only; a teacher sees an item with a subject only where they teach it. Everything else is a 404. Rejected: sharing items between the teachers of a class (nobody would own a mistake), and limiting reports to one's own items (most items are made by admins, and the teacher is who follows them up).
+
+**Panels write secrets and never read them.** There is no reveal page and `view_access_secret` changes nothing here. Codes outside the audience get the same answer as unknown ones, and national codes are neither shown nor searched.
+
+**Excluded students are named only if they are still the author's.** Bringing back is offered for excluded students currently in the item's classes; others are never named.
+
+**The director gets counts.** Numbers by class, no names, links or export, GET only (ADR-020).
+
+**The admin's logic moved, not copied.** The student list and export (`reports`), the import steps (`importer.handle`) and saving (`services`) are plain functions used by both sides.
+
+## Consequences
+
+* An admin who widens an author's item, or raises an announcement to «فوری», takes it over; the author sees its title only.
+* A teacher whose class subject ends loses the class's items at once; the successor gets their reports, not their ownership.
+* Reports contain the names of students an author already sees elsewhere in their panel.
+
+---
+
 # Future Architectural Directions
 
 Planned modules:

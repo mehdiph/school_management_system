@@ -22,7 +22,7 @@ It is **read-only** (ADR-020): the director never creates or edits data — that
 | Any other role (teacher, student, supervisor, accountant, counselor, IT, services, system admin), staff or not | redirect to their own dashboard (`accounts.utils.role_dashboard`), the teacher / student panel pattern |
 | Any method other than GET / HEAD | 405 |
 
-`director/permissions.py`: `director_required` (and `is_director`). No profile row is needed: the director sees every active branch. After login the director lands on `/director/`; the sidebar shows the director menu («وضعیت امروز», «حضور و غیاب»), also to a superuser browsing these pages.
+`director/permissions.py`: `director_required` (and `is_director`). No profile row is needed: the director sees every active branch. After login the director lands on `/director/`; the sidebar shows the director menu («وضعیت امروز», «حضور و غیاب», «کلاس‌های آنلاین»), also to a superuser browsing these pages.
 
 **Creating or assigning the director:** in the Django admin, add or open the user and set «نقش» to «مدیر مدرسه». No staff flag, group or permission is needed (and the director should not be staff unless they also administer data). The Excel user import does not create directors.
 
@@ -34,6 +34,8 @@ It is **read-only** (ADR-020): the director never creates or edits data — that
 | --- | --- | --- |
 | `/director/` | `director:dashboard` | today: sentences, classes without attendance, today's absent students, this month's frequent absences, the next holiday |
 | `/director/attendance/` | `director:attendance` | a period (default this month): absent students per day, the classes table, frequent absences with each student's days |
+| `/director/online/` | `director:online` | online classes and exams (today, upcoming, past) and announcements asking for «متوجه شدم» (§3.5) |
+| `/director/online/event/<id>/`, `/director/online/announcement/<id>/` | `director:online_event`, `director:online_announcement` | one item's counts by class |
 | `/director/execution/` | `director:execution` | **302** to `/director/` (keeping a valid `?branch=`), behind `director_required`. Temporary on purpose: the page comes back (§8) and browsers cache a 301 |
 
 ### 3.1 Filters
@@ -71,6 +73,10 @@ A plain GET form (`director/forms.py`), so every view is a link and works withou
 ### 3.4 Frequent absences and a student's days
 
 Students absent (absent or excused) on at least `DIRECTOR_FREQUENT_ABSENCE_DAYS` days of the period (this month on the home page), most days first, with their class, the number of days and how many were excused; late days are mentioned apart. Each row is a `<details>` that opens onto the student's absent, excused and late days with the weekday, the status and the supporter's description (`attendance.services.get_absences` over the listed students). There is no separate student page or URL.
+
+### 3.5 Online classes (`/director/online/`)
+
+`?tab=` is `today` (default), `upcoming`, `past` (both as on the student page) or `announcements` (shown now and asking for «متوجه شدم»); 20 per page. With a branch chosen, only items that reach one of its students. Each item links to its numbers by class: students, and how many opened the link or acknowledged. **No student's name, join link, access row or export** (ADR-029), and «باز کردن لینک به معنی حضور در کلاس نیست» is always beside the opens. An unknown or inactive item is a 404.
 
 ---
 
@@ -118,8 +124,9 @@ A class without records has no absence label («—»); one still in time today 
 | `director/permissions.py` | `director_required` |
 | `director/forms.py` | `DirectorFilterForm` → `DirectorFilters` (period, branch, the clamped range); `daily_range` |
 | `director/selectors.py` | page data: `Dimensions`, `home`, `attendance_page`, `absent_by_class`, `frequent_absentees`, `daily_points`, `class_rows`, `absence_level` |
-| `director/views.py` | two GET views and the execution redirect: read the request, call one selector, render |
-| `director/templates/director/` | `_layout.html` (header, filters, no-year state), `home.html`, `attendance.html`, partials `_filters`, `_frequent`, `_status` |
+| `director/online.py` | the online pages' data: the tabs, and one item's counts from `online_classes.audience.breakdown` |
+| `director/views.py` | the GET views and the execution redirect: read the request, call one selector, render |
+| `director/templates/director/` | `_layout.html` (header, filters, no-year state), `home.html`, `attendance.html`, `online.html`, `online_report.html`, partials `_filters`, `_frequent`, `_status` |
 | `director/static/director/` | `css/director.css`, `js/attendance_chart.js` |
 
 Shared functions used (owned elsewhere):
@@ -147,6 +154,7 @@ Every page runs a **fixed number of queries**, whatever the number of classes, s
 | --- | --- | --- |
 | Home (school day) | 21 | 8 overhead (session, user and its three profile look-ups, the footer's two, the sidebar's «نوشته‌های من» check from the blog) + year, branches, classes + the calendar (1 + 3 prefetches) + this month's student tallies and the frequent absentees' days + today's timetable, sheets, supporters and absences |
 | Attendance | 20 | overhead, year, branches, classes + timetable, calendar (1 + 3), sheets, supporters, student tallies, the frequent absentees' days |
+| Online list; one item | 12; 12 | overhead, year, branches + the count and the page of items; the item and one aggregate |
 
 On a day off the home page skips the supporters and today's absences and adds one timetable query for the next school day (Thursday and Friday need no timetable query for today). Queries that have nothing to read (no absences today, nobody frequently absent, no events) are skipped.
 
@@ -169,4 +177,5 @@ Home reads today and the current month only; the attendance page at most a month
 
 * `director/tests.py`: the home page on a school day (sentences, no technical terms), before and after the grace, missing classes with and without a supporter, today's absent students by class with late apart, everything recorded; Thursday, Friday, a full and a partial closure, a weekday without lessons, before daily attendance starts, the next holiday (partial) and none, no data, no current year; the branch filter (one branch, an unknown one, links keeping it); frequent absences at and around the threshold and a student's days; the attendance page (the month clamped at the cutoff with a note, archived records never mixed in, a period before the cutoff, the presets and old parameters, daily points with a holiday never zero, a day without a sheet as a gap, class rows and labels, still in time / no lessons); the label thresholds and their settings; the execution redirect; locked query counts.
 * `director/test_access.py`: who may open each page, the redirect guarded the same way, GET only, the sidebar without the execution link.
+* `director/test_online.py`: the tabs, the branch filter, counts by class, no names or links, 404s, GET only and other roles, no current year, locked query counts.
 * `attendance/test_class_days.py`: `class_day_statuses` (grace, partial closure, full closure, no lessons, Thursday / Friday, past days, clamping) and its agreement with the supervisor's overview and the engine; `planned_class_days` with preloaded closures; readers with a queryset of enrollments; `class_supervisors`.

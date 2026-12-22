@@ -1,10 +1,11 @@
 # Online classes and announcements (`online_classes`)
 
-Phases 1 and 2 (Part A). The admin schedules online classes and exams, weekly series of classes and
+Phases 1 and 2. The admin schedules online classes and exams, weekly series of classes and
 announcements; students, and in practice their parents, see them in the student panel. There is no
 sending of any kind (no SMS, email or push) and no platform API. Phase 2 adds student groups, weekly
 series that follow the school calendar, «جدید» / «تغییر کرد» marks, a counted join link and
-acknowledged announcements (§10). The rules are in ADR-027 and ADR-028; the plans are
+acknowledged announcements (§10), and lets teachers and supporters schedule for their own classes from their own
+panels (§11). The rules are in ADR-027, ADR-028 and ADR-029; the plans are
 `docs/plans/2026-11-online-classes-plan.md` and `docs/plans/2026-11-online-classes-phase2-plan.md`.
 
 **No fields of study (D6).** The school has grades 1–6 and no fields of study. There is no `Track`
@@ -56,7 +57,13 @@ The only code that reads the target fields, in both directions:
 - An occurrence of a series counts its series' rows too: `OnlineEventAccess.objects.applying_to(owner)`, with
   `own_first()` for the row that wins.
 
-A test runs both over a matrix of targets and requires them to agree.
+- `reaches_classes(model, class_ids)`: a condition for "at least one current student of these classes receives it" (the
+  panels' reports and the director's branch filter).
+- `wholly_within_classes(queryset, class_ids)`: classes only, all of them in `class_ids` (what a panel author may change).
+- `excluded_in_classes(item)`: the excluded students currently enrolled in the item's own classes.
+- `breakdown` and `students` also take `class_ids`.
+
+A test runs all three directions over a matrix of targets and requires them to agree.
 
 ```
 shown = whole school
@@ -257,7 +264,9 @@ shared with the calendar importer).
 | Superuser | Everything, including «کل مدرسه» and reveal |
 | Staff with the model permissions and `BranchAccess` | **See** items that touch their branches and whole-school items; **change** only items wholly inside their branches. Can't tick «کل مدرسه»; need one target in their branches; a grade needs a branch. Classes, students and exclusions must be theirs. On anything else: no access rows and no reveal |
 | Staff without the permission | 403 |
-| Teachers, supporters, the director, students | Nothing; no admin access |
+| Teachers, supporters, the director, students | Nothing; no admin access. Teachers and supporters have their own pages (§11), the director counts only (`docs/apps/director.md` §3.5) |
+
+The event and announcement lists show «ثبت‌کننده», since not every item is made by an admin.
 
 - **Secrets:** `••••••` everywhere: lists, inlines, row pages, the import preview. A holder of
   `online_classes.view_access_secret` (granted by hand) presses «نمایش» on one row; the page only shows on POST, sends
@@ -418,6 +427,70 @@ shared with the calendar importer).
 - «حذف اطلاعات ورود سری‌های پایان‌یافته» (series list action) deletes a series' rows once its last occurrence has ended;
   occurrences' own rows stay with them.
 
-### 10.8 Not built yet (Part B)
+## 11. Phase 2, Part B: the panels (ADR-029)
 
-Teacher and supporter authoring, their reports and the director's counts (plan §6).
+Teachers and supporters schedule for their own classes at `/online/manage/` (namespace `online_manage`,
+`manage_urls.py`), each inside their own panel's shell. No migration, no new permission and no new setting.
+
+### 11.1 Scope and ownership (`permissions.py`)
+
+`PanelScope` is built once per request and passed to the forms, the student list and the reports.
+
+| | Teacher | Supporter |
+| --- | --- | --- |
+| Classes | Active classes of the current year where they have an active class subject, while their assignment is active | `SupervisorScope` classes that are active and of the current year |
+| Can make | Events | Events and announcements |
+| `is_superuser`, staff, any permission | Changes nothing | Changes nothing |
+
+- **`own_items`, what they may change:** made by them, not an occurrence of a series, for classes only, all of them in
+  the scope, and (announcements) not «فوری». Anything else is a 404. Exclusions don't matter.
+- **An item that left the scope** (a class taken away, an audience widened by an admin) stays in their list by title
+  only, with «خارج از کلاس‌های فعلی شما؛ برای تغییر با مدرسه هماهنگ کنید» and no link.
+- **`reported_items`, what they may see a report on:** §11.5.
+
+### 11.2 URLs (`manage_views.py`)
+
+All `never_cache`. «A» also exists as `announcements/…`, which is a 404 for a teacher.
+
+| URL | Methods | Content |
+| --- | --- | --- |
+| `events/`, `events/add/`, `events/<id>/` (A) | GET, POST | Their own items, newest first; the form |
+| `events/<id>/students/` (A) | GET | The student list, the open or acknowledgement report, `?export=xlsx` |
+| `events/<id>/students/exclude/` (A) | POST | «نشان نده» / «برگرداندن» |
+| `events/<id>/access/add/`, `…/access/<row>/` | GET, POST | One student's personal row |
+| `events/<id>/access/template/`, `…/access/import/` | GET; GET, POST | The Excel template and import |
+| `reports/`, `reports/event/<id>/`, `reports/announcement/<id>/` | GET | «گزارش کلاس‌های من» |
+
+The forms (`manage_forms.py`) are the admin's forms with fewer fields; a field that isn't in `Meta.fields` can't be
+posted. Left out: every target except classes, series, the urgent-banner offer, images, priority, pin and the level
+«فوری». A teacher may choose one of their own lessons («درس»), whose class must be among the chosen classes.
+
+### 11.3 Student list and exclusions
+
+- `reports.StudentList` is the admin's list limited by `class_ids`. The panels never show, search or export a national
+  code.
+- «نشان نده» takes a student of the audience. «برگرداندن» lists only excluded students **currently enrolled in the
+  item's classes**. Anyone else (excluded by an admin, or moved to another class since) is never named, and posting
+  their id is a 404.
+
+### 11.4 Personal rows
+
+- A row is reached only through the author's own personal event, and only while its student is in the audience.
+- **Nothing stored is ever shown**, whatever permissions the author has: the pages name the stored fields («لینک، رمز»),
+  a blank field keeps its value, and there is no reveal page. The username isn't a secret and is shown in its field.
+- The import is the admin's (`importer.handle(..., audience_only=True)`), with the same encrypted preview. A code
+  outside the audience is an error with the same words as an unknown code and no name. The template leaves the national
+  code column empty; a file may still use it.
+
+### 11.5 «گزارش کلاس‌های من»
+
+Read-only reports on **every active item that reaches their classes**, whoever made it: any kind of audience, series
+occurrences included.
+
+- **Which items:** a supporter sees all such events, and announcements that ask for «متوجه شدم». A teacher sees events
+  only: one with a subject (its own, or its class subject's) only in classes where they teach that subject; one without
+  a subject in all their classes.
+- **What:** the list, counts, names and Excel of the students of their own classes. No edit, exclusion, access rows (not
+  even how many are missing), join link or secret.
+- `PanelScope.report_class_ids(item)` gives the classes shown, and `reported_items` is the same rule as one query.
+
