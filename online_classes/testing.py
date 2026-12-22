@@ -6,7 +6,11 @@ import jdatetime
 from django.test import override_settings
 from django.utils import timezone
 
-from core.testing import make_academic_year, make_branch, make_enrollment, make_grade, make_school_class, make_student
+from core.testing import (
+    make_academic_year, make_assignment, make_branch, make_class_subject, make_enrollment, make_grade,
+    make_school_class, make_student, make_subject, make_supervisor, make_teacher_profile,
+)
+from supervisor.models import SupervisorClass
 
 from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
 
@@ -119,3 +123,32 @@ class SchoolMixin:
         student = make_student()
         make_enrollment(student, school_class)
         return student
+
+
+class PanelMixin(SchoolMixin):
+    """
+    ``SchoolMixin`` with panel authors (Phase 2, Part B): ``teacher`` teaches
+    maths in a1 and science in a2; ``colleague`` teaches art in a1;
+    ``supporter`` has a1, ``other_supporter`` a2.
+    """
+
+    def make_panels(self):
+        self.make_school()
+        self.maths, self.science, self.art = make_subject(), make_subject(), make_subject()
+        self.teacher, self.assignment = self.make_teacher(self.branch_a)
+        self.maths_a1 = make_class_subject(self.class_a1, self.maths, self.assignment)
+        self.science_a2 = make_class_subject(self.class_a2, self.science, self.assignment)
+        self.colleague, assignment = self.make_teacher(self.branch_a)
+        self.art_a1 = make_class_subject(self.class_a1, self.art, assignment)
+        self.supporter = self.make_supporter(self.class_a1)
+        self.other_supporter = self.make_supporter(self.class_a2)
+
+    def make_teacher(self, branch):
+        profile = make_teacher_profile()
+        return profile.staff.user, make_assignment(profile, branch, self.year)
+
+    def make_supporter(self, *classes):
+        profile = make_supervisor(classes[0].branch, classes[0].grade)
+        for school_class in classes:
+            SupervisorClass.objects.create(supervisor=profile, school_class=school_class)
+        return profile.user

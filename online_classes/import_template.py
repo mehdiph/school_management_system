@@ -31,7 +31,9 @@ def write_text_cell(sheet, row, column, value):
     return cell
 
 
-def build_template(event):
+def build_template(event, national_codes=True):
+    """``national_codes=False`` leaves that column empty (the panels, Phase 2 D23)."""
+
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "اطلاعات ورود"
@@ -49,7 +51,7 @@ def build_template(event):
     for number, enrollment in enumerate(enrollments, start=2):
         student = enrollment.student
         write_text_cell(sheet, number, COLUMNS.index(STUDENT_CODE) + 1, student.student_code or "")
-        write_text_cell(sheet, number, COLUMNS.index(NATIONAL_CODE) + 1, student.user.national_code or "")
+        write_text_cell(sheet, number, COLUMNS.index(NATIONAL_CODE) + 1, (student.user.national_code or "") if national_codes else "")
         write_text_cell(sheet, number, COLUMNS.index(NAME) + 1, student.user.get_full_name())
 
     last_row = len(enrollments) + 1 + SPARE_ROWS

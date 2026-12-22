@@ -53,8 +53,15 @@ class MomentField(forms.CharField):
 class AudienceFormMixin:
     """The shared audience part of the event and announcement forms (D3, D23)."""
 
-    def setup_audience(self, request):
+    #: A panel author's ``permissions.PanelScope``: only their classes, superuser or not (Phase 2, D20).
+    scope = None
+
+    def setup_audience(self, request, scope=None):
         self.request = request
+        self.scope = scope
+        if scope is not None:
+            self.fields["classes"].queryset = scope.classes()
+            return
         user = request.user if request else None
         restricted = user is not None and not user.is_superuser
         allowed = access.get_accessible_branch_ids(user, request=request) if restricted else None
@@ -100,6 +107,11 @@ class AudienceFormMixin:
             self.fields["is_whole_school"].help_text = "فقط مدیر کل می‌تواند «کل مدرسه» را انتخاب کند."
 
     def clean_audience(self, cleaned):
+        if self.scope is not None:
+            chosen = cleaned.get("classes")
+            if chosen is not None and not {c.pk for c in chosen} <= self.scope.class_ids:
+                self.add_error("classes", "به همه‌ی این کلاس‌ها دسترسی ندارید.")
+            return
         whole = cleaned.get("is_whole_school")
         branches = cleaned.get("branches") or []
         grades = cleaned.get("grades") or []
@@ -147,9 +159,9 @@ class OnlineEventAdminForm(AudienceFormMixin, forms.ModelForm):
         model = OnlineEvent
         fields = "__all__"
 
-    def __init__(self, *args, request=None, **kwargs):
+    def __init__(self, *args, request=None, scope=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.setup_audience(request)
+        self.setup_audience(request, scope)
         if "platform" in self.fields:
             current = self.instance.platform_id
             self.fields["platform"].queryset = OnlinePlatform.objects.filter(Q(is_active=True) | Q(pk=current))
@@ -213,9 +225,9 @@ class AnnouncementAdminForm(AudienceFormMixin, forms.ModelForm):
         model = Announcement
         fields = "__all__"
 
-    def __init__(self, *args, request=None, **kwargs):
+    def __init__(self, *args, request=None, scope=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.setup_audience(request)
+        self.setup_audience(request, scope)
 
     def clean(self):
         cleaned = super().clean()

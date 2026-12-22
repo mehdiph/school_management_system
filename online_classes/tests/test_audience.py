@@ -2,7 +2,7 @@ from django.test import TestCase
 
 from online_classes import audience
 from online_classes.models import Announcement, OnlineEvent
-from online_classes.testing import SchoolMixin, make_announcement, make_event
+from online_classes.testing import SchoolMixin, make_announcement, make_event, make_group
 from student.models.student_enrollment import StudentEnrollment
 from student.selectors import current_enrollment
 
@@ -26,6 +26,11 @@ class AudienceMatrixTests(SchoolMixin, TestCase):
         for student in self.students:
             seen = audience.visible_to(model.objects.filter(pk=item.pk), current_enrollment(student)).exists()
             self.assertEqual(seen, student in expected, student)
+
+        # one class -> its items (Phase 2, D28): the same answer again
+        for student, school_class in zip(self.students, (self.class_a1, self.class_a2, self.class_b1)):
+            reaches = model.objects.filter(audience.reaches_classes(model, [school_class.pk]), pk=item.pk).exists()
+            self.assertEqual(reaches, student in expected, school_class)
 
     CASES = {
         "nothing selected is nobody": lambda self: ([], {}),
@@ -53,6 +58,12 @@ class AudienceMatrixTests(SchoolMixin, TestCase):
         ),
         "a class alone": lambda self: ([self.student_a2], {"targets": {"classes": [self.class_a2]}}),
         "a student alone": lambda self: ([self.student_b1], {"targets": {"students": [self.student_b1]}}),
+        "a group": lambda self: (
+            [self.student_a2], {"targets": {"groups": [make_group(self.branch_a, self.year, [self.student_a2])]}},
+        ),
+        "an inactive group is nobody": lambda self: (
+            [], {"targets": {"groups": [make_group(self.branch_a, self.year, [self.student_a2], is_active=False)]}},
+        ),
         "exclusion beats a listed student": lambda self: (
             [], {"targets": {"students": [self.student_b1], "excluded_students": [self.student_b1]}},
         ),

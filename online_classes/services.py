@@ -61,6 +61,24 @@ def duplicate_event(event, user=None):
     return copy
 
 
+def exclude_student(item, student_id):
+    """«نشان نده» (Phase 2, D24): a student of the item's audience no longer receives it. False: not in the audience."""
+
+    if not audience.reached_enrollments(item).filter(student=student_id).exists():
+        return False
+    item.excluded_students.add(student_id)
+    return True
+
+
+def restore_student(item, student_id):
+    """«برگرداندن» (D24): only an excluded student of the item's own classes. False: anyone else, and nothing changes."""
+
+    if not audience.excluded_in_classes(item).filter(student=student_id).exists():
+        return False
+    item.excluded_students.remove(student_id)
+    return True
+
+
 def record_open(event, student_profile):
     """One more open of the event's link by the student (D13): one row per pair, counted with ``F()``."""
 

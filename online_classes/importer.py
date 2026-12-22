@@ -186,10 +186,21 @@ def _national(value):
     return text.zfill(10) if text.isdigit() else text
 
 
-def validate(raw_rows, event, acting_user):
-    """``raw_rows`` -> ``ImportPlan``: every row parsed, with every problem found. Writes nothing."""
+def validate(raw_rows, event, acting_user, audience_only=False):
+    """
+    ``raw_rows`` -> ``ImportPlan``: every row parsed, with every problem found. Writes nothing.
+    ``audience_only`` (the panels, Phase 2 D22): a student outside the event's
+    audience is an error worded like an unknown code, so a code can't be used
+    to learn who it belongs to.
+    """
 
     by_code, by_national = _student_lookup(raw_rows)
+    in_audience = set(audience.reached_enrollments(event).values_list("student_id", flat=True))
+    unknown = "دانش‌آموزی با {} «{}» پیدا نشد."
+    if audience_only:
+        by_code = {code: student for code, student in by_code.items() if student.pk in in_audience}
+        by_national = {code: student for code, student in by_national.items() if student.pk in in_audience}
+        unknown = "دانش‌آموزی با {} «{}» در مخاطبان این رویداد نیست."
     named_ids = {s.pk for s in by_code.values()} | {s.pk for s in by_national.values()}
     placement = {
         student_id: (branch_id, (level, section, branch_order), f"{grade} {section} · {branch}")
@@ -203,7 +214,6 @@ def validate(raw_rows, event, acting_user):
         )
     }
     branch_of = {student_id: place[0] for student_id, place in placement.items()}
-    in_audience = set(audience.reached_enrollments(event).values_list("student_id", flat=True))
     existing = set(OnlineEventAccess.objects.of(event).values_list("student_id", flat=True))
     allowed = None if acting_user.is_superuser else set(access.get_accessible_branch_ids(acting_user))
     domains = event.platform.allowed_domains if event.platform_id else ""
@@ -231,9 +241,9 @@ def validate(raw_rows, event, acting_user):
         by_student_code = by_code.get(row.student_code) if row.student_code else None
         by_national_code = by_national.get(row.national_code) if row.national_code else None
         if row.student_code and by_student_code is None:
-            row.errors.append(f"دانش‌آموزی با کد دانش‌آموزی «{row.student_code}» پیدا نشد.")
+            row.errors.append(unknown.format("کد دانش‌آموزی", row.student_code))
         if row.national_code and by_national_code is None:
-            row.errors.append(f"دانش‌آموزی با کد ملی «{row.national_code}» پیدا نشد.")
+            row.errors.append(unknown.format("کد ملی", row.national_code))
         if by_student_code and by_national_code and by_student_code.pk != by_national_code.pk:
             row.errors.append("کد دانش‌آموزی و کد ملی این ردیف مال دو دانش‌آموز مختلف است.")
         row.student = by_student_code or by_national_code
@@ -301,7 +311,7 @@ def saved_message(created, updated):
     )
 
 
-def handle(request, event):
+def handle(request, event, audience_only=False):
     """
     POST a file -> preview of every row, passwords masked (the cells are kept
     in the session only as an encrypted, expiring token); POST ``confirm`` ->
@@ -324,14 +334,14 @@ def handle(request, event):
                 step.file_error = "پیش‌نمایش منقضی شده یا پیدا نشد؛ فایل را دوباره بفرستید."
                 return step
             rows, step.filename = stored
-            step.plan = validate(rows, event, request.user)
+            step.plan = validate(rows, event, request.user, audience_only)
             if step.plan.is_valid:
                 step.saved = services.save_access_import(step.plan, user=request.user)
                 request.session.pop(SESSION_KEY, None)
         elif step.form.is_valid():
             upload = step.form.cleaned_data["file"]
             rows = read_rows(upload)
-            step.plan = validate(rows, event, request.user)
+            step.plan = validate(rows, event, request.user, audience_only)
             request.session[SESSION_KEY] = seal(event, request.user, rows, upload.name)
             step.filename = upload.name
     except FileRejected as error:

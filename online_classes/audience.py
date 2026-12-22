@@ -345,6 +345,68 @@ def wholly_within(queryset, branch_ids):
     )
 
 
+def wholly_within_classes(queryset, class_ids):
+    """
+    Items a panel author may change (Phase 2, D21): classes only, at least one,
+    all of them in ``class_ids``. Excluded students don't matter here: an
+    exclusion only takes people away.
+    """
+
+    model = queryset.model
+    return queryset.filter(
+        _exists(model, "classes"),
+        *(~_exists(model, name) for name in POSITIVE_TARGET_FIELDS if name != "classes"),
+        ~Exists(_rows(model, "classes").exclude(schoolclass__in=class_ids)),
+        is_whole_school=False,
+    )
+
+
+def reaches_classes(model, class_ids):
+    """
+    A condition on ``model``'s items: at least one current student of
+    ``class_ids`` receives it (Phase 2, D28), by the rule at the top of this
+    module. ``reached_enrollments`` limited to these classes isn't empty exactly
+    when this holds, and a test keeps it so.
+    """
+
+    def rows(name, **lookups):  # the outer item's rows, seen from an enrolment
+        through = getattr(model, name).through
+        return Exists(through.objects.filter(**{model._meta.model_name: OuterRef(OuterRef("pk")), **lookups}))
+
+    in_group = _usable_group_members().filter(
+        studentprofile_id=OuterRef(OuterRef("student_id"))
+    ).values("studentgroup_id")
+    in_branch = Q(rows("branches", branch_id=OuterRef("school_class__branch_id")))
+    in_grade = Q(rows("grades", grade_id=OuterRef("school_class__grade_id")))
+
+    receiving = StudentEnrollment.objects.current().filter(school_class__in=class_ids).exclude(
+        rows("excluded_students", studentprofile_id=OuterRef("student_id"))
+    )
+    targeted = receiving.filter(
+        Q(rows("students", studentprofile_id=OuterRef("student_id")))
+        | Q(rows("classes", schoolclass_id=OuterRef("school_class_id")))
+        | Q(rows("groups", studentgroup__in=in_group))
+        | (in_branch & (~Q(rows("grades")) | in_grade))
+        | (~Q(rows("branches")) & in_grade)
+    )
+    return (Q(is_whole_school=True) & Q(Exists(receiving))) | Q(Exists(targeted))
+
+
+def excluded_in_classes(item):
+    """
+    The excluded students an author may see and bring back (Phase 2, D24): those
+    currently enrolled in the item's own classes. Anyone else (excluded by an
+    admin, or moved since) is never named.
+    """
+
+    return (
+        StudentEnrollment.objects.current()
+        .filter(school_class__in=_target_ids(item, "classes"), student__in=_target_ids(item, "excluded_students"))
+        .select_related("student__user", "school_class__grade", "school_class__branch")
+        .order_by("student__user__last_name", "student__user__first_name", "pk")
+    )
+
+
 def targets_problems(*, is_whole_school, branch_ids, grade_ids, class_ids, student_ids, excluded_ids, allowed,
                      group_ids=()):
     """
