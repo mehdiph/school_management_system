@@ -9,7 +9,7 @@ Planned in two parts, implemented and merged separately:
   full suite passes on PostgreSQL**.
 - **Part B (other panels):** §6 authoring by teachers and supervisors, and the open and acknowledgement reports in
   their panels. Branch `feature/online-phase2-b`, from `main` after Part A is merged.
-  **Detailed outline and open decisions (D20–D27): §6 at the end of this file, awaiting approval.**
+  **Detailed outline and decisions (D20–D28): §6 at the end of this file, approved 2026-12-23.**
 
 Builds on Phase 1 (`2026-11-online-classes*`), the allowed-domains fix (`2026-11-online-domains*`), the audience
 lists (`2026-11-online-audience-lists*`), `docs/apps/online_classes.md` and ADR-027. Still no notifications and no
@@ -388,10 +388,10 @@ commit: the series admin, the access admin and the closure sync touch the same f
 | §5 Acknowledgements and their report (migration 0008) | done | `9cf2039` |
 | Docs, report, full PostgreSQL and SQLite runs, browser check | done (1 blog failure, also on main; see report §7) | a68be91 |
 
-## 6. Part B in detail (written 2026-12-23, awaiting approval)
+## 6. Part B in detail (approved 2026-12-23 with D28 added and D24 changed)
 
 Part A and its follow-ups are merged (`e6f15e2`). Part B adds the panel side of §6 on `feature/online-phase2-b`, created
-from `main` after approval. D16–D19 stand as approved; D20–D27 below are new and need confirmation.
+from `main` after approval. D16–D19 stand as approved; D20–D28 below were approved on 2026-12-23.
 
 ### 6.1 Findings from reading the code
 
@@ -416,7 +416,7 @@ from `main` after approval. D16–D19 stand as approved; D20–D27 below are new
 7. **The teacher shell and the shared sidebar are separate templates** (`teacher/base.html`; `base.html` +
    `partials/sidebar.html`), as in the blog's «نوشته‌های من». The new pages follow that pattern.
 
-### 6.2 Decisions (please confirm)
+### 6.2 Decisions (approved)
 
 - **D20, one scope object, passed in.** `online_classes/permissions.py` gets `PanelScope(user, role, class_ids)`,
   built once per request:
@@ -449,6 +449,9 @@ from `main` after approval. D16–D19 stand as approved; D20–D27 below are new
   form.
   - **Why:** a teacher can have hundreds of students, and one checkbox each is what made the admin page unusable. A
     picker would also need a second autocomplete endpoint to secure.
+  - **Who is named (changed at approval):** «برگرداندن» lists only excluded students **currently enrolled in the item's
+    classes**. Others (excluded by an admin, or moved to another class since) are never named, and posting their id is
+    a 404. Their exclusion stays as it is.
   - **The cost:** an exclusion is made after the first save. To exclude before anyone sees the item, save it with
     «فعال» off first.
 - **D25, form fields.**
@@ -470,6 +473,20 @@ from `main` after approval. D16–D19 stand as approved; D20–D27 below are new
   - `/director/online/event/<id>/` and `/director/online/announcement/<id>/`: counts by class, inside `?branch=`.
   - No names, no links to join, no export, no access data beyond the number without a row.
 
+- **D28, reports on items the author didn't create (added at approval).** «گزارش کلاس‌های من» covers every active item
+  whose audience reaches a class in the author's `PanelScope`, whoever created it and however it's targeted (class,
+  branch, grade, group, listed student, whole school), series occurrences included.
+  - **Read-only:** the list, the counts, the names and the Excel cover only students of the author's own classes.
+  - **Teachers, per class:** an event with a class subject or a subject shows for a class only if the teacher teaches
+    that subject **in that class**. One with neither shows for all their classes. A class subject is matched by its
+    subject, so a lesson handed to a new teacher keeps its reports. If the teacher teaches the subject in one of two
+    reached classes, only that class's students appear.
+  - **Supporters:** every such event, and announcements that ask for «متوجه شدم», for their classes.
+  - **Never on these pages:** edit, exclude, access rows (not even who lacks one), join links or secrets. An item
+    outside this rule is a 404.
+  - **The time range:** events use the student tabs (today, upcoming, past `ONLINE_PAST_DAYS`); an event's own report
+    page has no time limit.
+
 **Not in Part B:** series, groups and duplicating from the panels; deleting anything; revealing a secret anywhere
 outside the admin.
 
@@ -490,11 +507,12 @@ No migration and no new setting are expected. `created_by` already exists and is
 3. **Events for teachers and supporters.** Subclasses of the admin forms with fewer fields; list, add and edit pages;
    sidebar items.
 4. **Student list, exclusions, reports and Excel** in the panels.
-5. **Personal rows:** add, edit (secrets write-only, placeholder «ثبت شده»), template and import.
-6. **Announcements for supporters.**
-7. **The director's pages**, reading through `audience.breakdown`.
-8. **Admin:** a «ثبت‌کننده» column on events and announcements, so the school can see what the panels create.
-9. **Docs and report**, full PostgreSQL run, push.
+5. **Reports on others' items (D28)**, in their own commit, with forged-id tests.
+6. **Personal rows:** add, edit (secrets write-only, placeholder «ثبت شده»), template and import.
+7. **Announcements for supporters** (their reports by the same code).
+8. **The director's pages**, reading through `audience.breakdown`.
+9. **Admin:** a «ثبت‌کننده» column on events and announcements, so the school can see what the panels create.
+10. **Docs and report**, full PostgreSQL run. The branch is pushed after every commit.
 
 | URL (`/online/manage/…`, namespace `online_manage`) | Teacher | Supporter |
 |---|---|---|
@@ -503,6 +521,8 @@ No migration and no new setting are expected. `created_by` already exists and is
 | `events/<id>/access/add/`, `…/access/<row>/` | personal events | personal events |
 | `events/<id>/access/template/`, `…/access/import/` | personal events | personal events |
 | `announcements/…` (list, add, edit, students, exclude) | 404 | yes |
+| `reports/`, `reports/event/<id>/` (`?export=xlsx`; D28, GET only) | yes | yes |
+| `reports/announcement/<id>/` (`?export=xlsx`; D28, GET only) | 404 | yes |
 
 The row in `…/access/<row>/` is looked up **through the owned event**, so another event's row id is a 404. All pages
 are `never_cache`, work without JS and fit 375 px. A separate namespace keeps the student sidebar's active-item rule
@@ -519,6 +539,12 @@ are `never_cache`, work without JS and fit 375 px. A separate namespace keeps th
   `created_by` and `series`. Each is refused or ignored, and the saved row is checked.
 - **Forged ids in the URL:** another author's item; an occurrence of a series the user created in the admin; a row of
   another event; a row of a series; a student outside the audience for exclude and add.
+- **Others' items (D28):** each target type reaches the right classes and agrees with `reached_enrollments`; the
+  subject rule per class, both ways; names, counts and Excel never include another class; a forged class filter, an
+  event id outside the scope, an inactive item and an announcement without «متوجه شدم» give nothing or a 404; no
+  edit link, join link, access row or secret in the page.
+- **Exclusions (D24):** an excluded student who isn't enrolled in the item's classes is never named, and restoring
+  them is a 404 that changes nothing.
 - **Secrets:** no stored link, password or code appears in any panel page, form error, export, template, message,
   session or log record, for rows entered by the author or by an admin; a blank field keeps the stored value; the
   reveal page is 403 or a redirect for both roles; holding `view_access_secret` changes nothing in the panel.
