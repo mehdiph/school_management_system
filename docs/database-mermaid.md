@@ -300,7 +300,7 @@ erDiagram
 
 ## Online classes and announcements
 
-`OnlineEvent` and `Announcement` also each have M2Ms to `Branch`, `Grade`, `SchoolClass` and `StudentProfile` (`students`, `excluded_students`), the abstract `AudienceTargets`; they are left out of the diagram for readability.
+`OnlineEvent`, `OnlineSeries` and `Announcement` also each have M2Ms to `Branch`, `Grade`, `SchoolClass`, `StudentGroup` and `StudentProfile` (`students`, `excluded_students`), the abstract `AudienceTargets`; they are left out of the diagram for readability. The Phase 2 tables (series, groups, changes, seen, opens, acknowledgements) are in the second diagram.
 
 ```mermaid
 erDiagram
@@ -350,11 +350,78 @@ erDiagram
 | Table | Constraint | Meaning |
 | --- | --- | --- |
 | `OnlineEvent` | `online_event_end_after_start` | `end_at > start_at` |
-| `OnlineEventAccess` | `unique_online_access_per_student` | one row per `(event, student)` |
+| `OnlineEventAccess` | `unique_online_access_per_student` | one row per `(event, student)`, when `event` is set |
 | `OnlineEventAccess` | `online_access_has_a_way_in` | not all of link, username, password and code empty |
 | `Announcement` | `announcement_until_after_from` | `visible_until > visible_from` |
 | `Announcement` | `announcement_button_label_and_url` | a button has both, or neither |
 | `AnnouncementDismissal` | `unique_dismissal_per_student` | one row per `(announcement, student)` |
+
+### Phase 2 (weekly series, groups, changes, opens, acknowledgements)
+
+```mermaid
+erDiagram
+    AcademicYear ||--o{ OnlineSeries : "inside"
+    OnlinePlatform |o--o{ OnlineSeries : "runs on"
+    OnlineSeries |o--o{ OnlineEvent : "occurrences"
+    CalendarEvent |o--o{ OnlineEvent : "cancelled by"
+    OnlineSeries |o--o{ OnlineEventAccess : "series rows"
+    Branch ||--o{ StudentGroup : "of"
+    AcademicYear ||--o{ StudentGroup : "of"
+    StudentGroup }o--o{ StudentProfile : "members"
+    OnlineEvent ||--o{ OnlineEventChange : "logs"
+    OnlineEvent ||--o{ OnlineEventSeen : "seen"
+    OnlineEvent ||--o{ OnlineEventOpen : "opened"
+    StudentProfile ||--o{ OnlineEventOpen : "opens"
+    Announcement ||--o{ AnnouncementAck : "acknowledged"
+    StudentProfile ||--o{ AnnouncementAck : "acknowledges"
+
+    OnlineSeries {
+        string title
+        string weekdays
+        time start_time
+        time end_time
+        date start_date
+        date end_date
+        bool cancel_on_unplanned
+        bool is_active
+    }
+    OnlineEvent {
+        date occurrence_date
+        bool detached
+        bool status_by_hand
+    }
+    StudentGroup {
+        string name
+        bool is_active
+    }
+    OnlineEventChange {
+        string kind
+        string source
+        datetime changed_at
+        string old_value
+        string new_value
+    }
+    OnlineEventOpen {
+        datetime first_opened_at
+        datetime last_opened_at
+        int count
+    }
+    AnnouncementAck {
+        datetime acknowledged_at
+    }
+```
+
+| Table | Constraint | Meaning |
+| --- | --- | --- |
+| `OnlineEvent` | `unique_online_occurrence_per_series_date` | one occurrence per `(series, occurrence_date)` |
+| `OnlineSeries` | `online_series_end_after_start_time` | `end_time > start_time` |
+| `OnlineSeries` | `online_series_range_in_order` | `end_date >= start_date` |
+| `OnlineEventAccess` | `online_access_has_one_owner` | exactly one of `event`, `series` |
+| `OnlineEventAccess` | `unique_online_series_access_per_student` | one row per `(series, student)` |
+| `StudentGroup` | `unique_student_group_name_per_branch_year` | one name per `(academic_year, branch)` |
+| `OnlineEventSeen` | `unique_online_seen_per_student` | one row per `(event, student)` |
+| `OnlineEventOpen` | `unique_online_open_per_student` | one row per `(event, student)` |
+| `AnnouncementAck` | `unique_ack_per_student` | one row per `(announcement, student)` |
 
 ## Academic calendar constraints at a glance
 

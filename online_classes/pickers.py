@@ -1,6 +1,6 @@
 """
-The admin's student pickers (audience «دانش‌آموزان» / «دانش‌آموزان مستثنا»
-and an access row's student): select2 autocomplete widgets that search on the
+The admin's student pickers (audience «دانش‌آموزان» / «دانش‌آموزان مستثنا»,
+an access row's student and a group's members): select2 autocomplete widgets that search on the
 server, never one checkbox per student.
 
 Results are students with a current enrolment, in the admin's branches for a
@@ -29,6 +29,7 @@ SOURCES = {
     ("announcement", "students"),
     ("announcement", "excluded_students"),
     ("onlineeventaccess", "student"),
+    ("studentgroup", "members"),
 }
 
 

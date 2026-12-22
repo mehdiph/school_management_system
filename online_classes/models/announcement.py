@@ -36,13 +36,28 @@ class AnnouncementQuerySet(models.QuerySet):
             Q(level=Announcement.Level.URGENT) | Q(is_dismissible=False) | ~Exists(dismissed)
         )
 
-    def in_order(self):
-        """Urgent first, then pinned, then priority, then newest (D21)."""
+    def with_ack_of(self, student_profile):
+        """``acknowledged``: has the student pressed «متوجه شدم» (Phase 2, D15)."""
 
+        acked = AnnouncementAck.objects.filter(announcement=OuterRef("pk"), student=student_profile)
+        return self.annotate(acknowledged=Exists(acked))
+
+    def in_order(self):
+        """
+        Urgent first, then banners still waiting for the student's «متوجه شدم»
+        (after ``with_ack_of``; Phase 2, D15), then pinned, then priority, then
+        newest (D21).
+        """
+
+        waiting = (
+            [When(requires_ack=True, acknowledged=False, then=Value(1))]
+            if "acknowledged" in self.query.annotations else []
+        )
         return self.annotate(
             level_rank=Case(
                 When(level=Announcement.Level.URGENT, then=Value(0)),
-                default=Value(1),
+                *waiting,
+                default=Value(2),
                 output_field=IntegerField(),
             )
         ).order_by("level_rank", "-is_pinned", "-priority", "-visible_from", "-pk")
@@ -94,6 +109,12 @@ class Announcement(AudienceTargets):
     is_pinned = models.BooleanField(default=False, verbose_name="سنجاق‌شده")
     is_dismissible = models.BooleanField(
         default=True, verbose_name="قابل بستن", help_text="اطلاعیه‌ی «فوری» هیچ‌وقت قابل بستن نیست."
+    )
+    requires_ack = models.BooleanField(
+        default=False,
+        verbose_name="نیاز به «متوجه شدم»",
+        help_text="خانواده باید «متوجه شدم» را بزند؛ تا آن موقع اطلاعیه بسته نمی‌شود و بعد از اطلاعیه‌های فوری "
+                  "نمایش داده می‌شود. چه کسانی تأیید کرده‌اند در «دانش‌آموزان مخاطب» دیده می‌شود.",
     )
     event = models.ForeignKey(
         "online_classes.OnlineEvent",
@@ -199,6 +220,28 @@ class AnnouncementDismissal(models.Model):
         verbose_name_plural = "بستن اطلاعیه‌ها"
         constraints = [
             models.UniqueConstraint(fields=["announcement", "student"], name="unique_dismissal_per_student"),
+        ]
+
+    def __str__(self):
+        return f"{self.announcement_id} / {self.student_id}"
+
+
+class AnnouncementAck(models.Model):
+    """A student pressed «متوجه شدم» on a banner that asks for it (Phase 2, D15): one row per pair."""
+
+    announcement = models.ForeignKey(
+        Announcement, on_delete=models.CASCADE, related_name="acks", verbose_name="اطلاعیه"
+    )
+    student = models.ForeignKey(
+        "student.StudentProfile", on_delete=models.CASCADE, related_name="+", verbose_name="دانش‌آموز"
+    )
+    acknowledged_at = models.DateTimeField(verbose_name="زمان تأیید")
+
+    class Meta:
+        verbose_name = "تأیید اطلاعیه"
+        verbose_name_plural = "تأییدهای اطلاعیه"
+        constraints = [
+            models.UniqueConstraint(fields=["announcement", "student"], name="unique_ack_per_student"),
         ]
 
     def __str__(self):

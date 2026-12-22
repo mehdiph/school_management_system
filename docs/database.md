@@ -724,7 +724,7 @@ A person the website admin lets write in the blog, with their public byline.
 
 # Online Classes and Announcements
 
-The rules are in `docs/apps/online_classes.md` and ADR-027. `OnlineEvent` and `Announcement` share the abstract `AudienceTargets`: `is_whole_school` and the M2Ms `branches`, `grades`, `classes`, `students`, `excluded_students` (each with its own table, e.g. `online_classes_onlineevent_branches`). Nothing selected means nobody. Moments are saved in UTC.
+The rules are in `docs/apps/online_classes.md`, ADR-027 and ADR-028. `OnlineEvent`, `OnlineSeries` and `Announcement` share the abstract `AudienceTargets`: `is_whole_school` and the M2Ms `branches`, `grades`, `classes`, `students`, `groups` (Phase 2), `excluded_students` (each with its own table, e.g. `online_classes_onlineevent_branches`). Nothing selected means nobody. Moments are saved in UTC. `OnlineEvent` and `OnlineSeries` also share the abstract `EventDetails` (title, type, subject, class subject, description, access mode, link, leads, created and updated by).
 
 ## OnlinePlatform
 
@@ -746,16 +746,44 @@ The rules are in `docs/apps/online_classes.md` and ADR-027. `OnlineEvent` and `A
 | credentials_lead_hours | Default 0 = the join window; at most 168; personal events only |
 | is_active | The soft delete; there is no hard delete in the admin |
 | created_by, updated_by | `SET_NULL` |
+| series, occurrence_date | Phase 2: the weekly series (`PROTECT`) that made this occurrence, and its date; unique together when `series` is set (`unique_online_occurrence_per_series_date`) |
+| detached | Phase 2: edited on its own; the series no longer changes it |
+| status_by_hand | Phase 2: the status was set by hand; closure syncs leave it alone |
+| closure | Phase 2: the `CalendarEvent` (`SET_NULL`) that cancelled it |
 
 Index `online_event_window_idx` on `(is_active, start_at, end_at)`.
 
+## OnlineSeries (Phase 2)
+
+A weekly class: the `EventDetails` fields, the audience, `platform` (`PROTECT`), `weekdays` (digits 0–6, Saturday = 0), `start_time`, `end_time`, `start_date`, `end_date` (Jalali), `academic_year` (`PROTECT`, set from the range), `cancel_on_unplanned`, `is_active`, timestamps. Constraints: `online_series_end_after_start_time`, `online_series_range_in_order`. Never deleted.
+
+## StudentGroup (Phase 2)
+
+`name`, `branch` (`PROTECT`), `academic_year`, `members` (M2M to `StudentProfile`), `description`, `is_active`, `created_by`, timestamps. Constraint: `unique_student_group_name_per_branch_year` on `(academic_year, branch, name)`.
+
+## OnlineEventChange (Phase 2)
+
+`event` (`CASCADE`), `kind` (`time`, `link`, `status`, `access`), `student` (`CASCADE`, set only for `access`), `source` (`admin`, `series`, `calendar`), `changed_by` (`SET_NULL`), `changed_at`, `old_value`, `new_value` (links and secrets only as `••••••`). Index `online_change_event_idx` on `(event, changed_at)`.
+
+## OnlineEventSeen (Phase 2)
+
+`event`, `student` (both `CASCADE`), `last_seen_at`. Constraint: `unique_online_seen_per_student`.
+
+## OnlineEventOpen (Phase 2)
+
+`event`, `student` (both `CASCADE`), `first_opened_at`, `last_opened_at`, `count`. Constraint: `unique_online_open_per_student`. Permission: `view_open_report` (also covers the acknowledgement report).
+
+## AnnouncementAck (Phase 2)
+
+`announcement`, `student` (both `CASCADE`), `acknowledged_at`. Constraint: `unique_ack_per_student`.
+
 ## OnlineEventAccess
 
-One student's way into one event. `event` (`CASCADE`), `student` (`CASCADE`), `url_encrypted`, `username`, `password_encrypted`, `access_code_encrypted`, `note`, `updated_by`, timestamps. The three `*_encrypted` columns hold Fernet tokens. Constraints: `unique_online_access_per_student` on `(event, student)`, and `online_access_has_a_way_in` (not all four of link, username, password and code empty). Permission: `view_access_secret`.
+One student's way into one event or one weekly series. `event` (`CASCADE`, nullable since Phase 2), `series` (`CASCADE`, Phase 2), `student` (`CASCADE`), `url_encrypted`, `username`, `password_encrypted`, `access_code_encrypted`, `note`, `updated_by`, timestamps. The three `*_encrypted` columns hold Fernet tokens. Constraints: `online_access_has_one_owner` (exactly one of `event` and `series`), `unique_online_access_per_student` on `(event, student)` when `event` is set, `unique_online_series_access_per_student` on `(series, student)` when `series` is set, and `online_access_has_a_way_in` (not all four of link, username, password and code empty). Permission: `view_access_secret`.
 
 ## Announcement
 
-`title`, `body` (plain text), `image`, `image_mobile`, `button_label`, `button_url`, `level` (`info`, `important`, `urgent`), `visible_from`, `visible_until`, `priority`, `is_pinned`, `is_dismissible`, `event` (optional), `is_active`, `created_by`, `updated_by`, timestamps. Constraints: `announcement_until_after_from`, `announcement_button_label_and_url`. Index `announcement_window_idx` on `(is_active, visible_from, visible_until)`.
+`title`, `body` (plain text), `image`, `image_mobile`, `button_label`, `button_url`, `level` (`info`, `important`, `urgent`), `visible_from`, `visible_until`, `priority`, `is_pinned`, `is_dismissible`, `requires_ack` (Phase 2), `event` (optional), `is_active`, `created_by`, `updated_by`, timestamps. Constraints: `announcement_until_after_from`, `announcement_button_label_and_url`. Index `announcement_window_idx` on `(is_active, visible_from, visible_until)`.
 
 ## AnnouncementDismissal
 

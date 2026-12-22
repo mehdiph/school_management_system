@@ -29,7 +29,9 @@
     {% if scoped %}<strong>فقط دانش‌آموزان شعبه‌های شما:</strong>{% endif %}
     {{ counts.total|fa_digits }} دانش‌آموز مخاطب
     {% if counts.with_access %} · {{ counts.with_row|fa_digits }} با ردیف دسترسی · <strong>{{ counts.missing|fa_digits }} بدون ردیف</strong>{% endif %}
+    {% if tracking %} · {{ counts.done|fa_digits }} {{ tracking.done_label }} · {{ counts.not_done|fa_digits }} {{ tracking.not_done_label }}{% endif %}
   </p>
+  {% if tracking.note %}<p class="help">{{ tracking.note }}</p>{% endif %}
 
   <form method="get" class="online-audience__filters" role="search">
     <label>جستجو
@@ -52,8 +54,18 @@
       </select>
     </label>
     {% endif %}
+    {% if tracking %}
+    <label>{{ tracking.done_label }}
+      <select name="tracked">
+        <option value="">همه</option>
+        <option value="done"{% if tracked_filter == "done" %} selected{% endif %}>{{ tracking.done_label }}</option>
+        <option value="not"{% if tracked_filter == "not" %} selected{% endif %}>{{ tracking.not_done_label }}</option>
+      </select>
+    </label>
+    {% endif %}
     <input type="submit" value="نمایش">
-    {% if query or class_id or access_filter %}<a href="?" class="online-audience__reset">پاک کردن فیلترها</a>{% endif %}
+    {% if query or class_id or access_filter or tracked_filter %}<a href="?" class="online-audience__reset">پاک کردن فیلترها</a>{% endif %}
+    {% if export_url %}<a href="{{ export_url }}" class="online-audience__reset">خروجی اکسل</a>{% endif %}
   </form>
 
   <p class="paginator">{{ page.paginator.count|fa_digits }} نتیجه{% if page.paginator.num_pages > 1 %}؛ صفحه‌ی {{ page.number|fa_digits }} از {{ page.paginator.num_pages|fa_digits }}{% endif %}</p>
@@ -67,6 +79,7 @@
           <th scope="col">کد دانش‌آموزی</th>
           <th scope="col">کلاس</th>
           {% if event %}<th scope="col">ردیف دسترسی</th>{% endif %}
+          {% if tracking %}{% for name, label in tracking.fields %}<th scope="col">{{ label }}</th>{% endfor %}{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -85,6 +98,7 @@
             {% endif %}
           </td>
           {% endif %}
+          {% if tracking %}{% for value in line.tracked %}<td>{{ value|default:"—" }}</td>{% endfor %}{% endif %}
         </tr>
         {% endwith %}
       {% endfor %}

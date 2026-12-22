@@ -1,9 +1,11 @@
 # Online classes and announcements (`online_classes`)
 
-Phase 1 of 3. The admin schedules online classes and exams and writes announcements; students, and
-in practice their parents, see them in the student panel. There is no sending of any kind (no SMS,
-email or push), no tracking and no platform API. The rules are in ADR-027; the plan is
-`docs/plans/2026-11-online-classes-plan.md`.
+Phases 1 and 2 (Part A). The admin schedules online classes and exams, weekly series of classes and
+announcements; students, and in practice their parents, see them in the student panel. There is no
+sending of any kind (no SMS, email or push) and no platform API. Phase 2 adds student groups, weekly
+series that follow the school calendar, «جدید» / «تغییر کرد» marks, a counted join link and
+acknowledged announcements (§10). The rules are in ADR-027 and ADR-028; the plans are
+`docs/plans/2026-11-online-classes-plan.md` and `docs/plans/2026-11-online-classes-phase2-plan.md`.
 
 **No fields of study (D6).** The school has grades 1–6 and no fields of study. There is no `Track`
 model and no schema for one, now or in later phases. Audiences target branches, grades, classes and
@@ -19,11 +21,18 @@ plain: say what to do next, with no technical words. Keep this when adding text.
 | --- | --- | --- |
 | `OnlinePlatform` | پلتفرم آنلاین | Name, logo, colour, join help, support, allowed domains. Data, never code: nothing is hard-coded for a platform |
 | `OnlineEvent` | کلاس یا آزمون آنلاین | Audience, moments, status, access mode, join link, leads |
-| `OnlineEventAccess` | دسترسی شخصی | One student's link and credentials for one event; secrets encrypted |
-| `Announcement` | اطلاعیه | A banner at the top of the dashboard; plain text |
+| `OnlineEventAccess` | دسترسی شخصی | One student's link and credentials for one event **or one weekly series**; secrets encrypted |
+| `OnlineSeries` | کلاس آنلاین هفتگی | Weekdays, one time, a date range in one academic year; generates `OnlineEvent` occurrences (§10.2) |
+| `StudentGroup` | گروه دانش‌آموزی | A named list of students of one branch and year; an audience target (§10.1) |
+| `OnlineEventChange` | تغییر رویداد | A change students should notice: time, link (masked), status, a personal row (§10.4) |
+| `OnlineEventSeen` | | When a student last saw an event's card (§10.4) |
+| `OnlineEventOpen` | باز کردن لینک | A student opened the link through «ورود», counted (§10.5) |
+| `Announcement` | اطلاعیه | A banner at the top of the dashboard; plain text; may ask for «متوجه شدم» |
 | `AnnouncementDismissal` | | One student closed one banner |
+| `AnnouncementAck` | تأیید اطلاعیه | One student pressed «متوجه شدم» (§10.6) |
 
-`AudienceTargets` is the abstract base of `OnlineEvent` and `Announcement`. Moments (`start_at`, `end_at`,
+`AudienceTargets` is the abstract base of `OnlineEvent`, `OnlineSeries` and `Announcement`; `EventDetails`
+(`models/details.py`) holds the fields an event and a series share (title, type, subject, access mode, link, leads). Moments (`start_at`, `end_at`,
 `visible_from`, `visible_until`) are `jDateTimeField`s saved in UTC and compared with `core.moments.utc_now()`,
 because on SQLite `django_jalali` stores text with its own offset.
 
@@ -42,12 +51,17 @@ The only code that reads the target fields, in both directions:
   means every branch (a superuser).
 - `students(item, branch_ids=None, event=None)`: the list page's queryset, with each enrolment's access row id as a
   subquery annotation.
+- Both take an optional `tracked` queryset (opens, acknowledgements): `breakdown` counts who has a row in the same
+  aggregate query, `students` annotates `tracked_<field>` (Phase 2).
+- An occurrence of a series counts its series' rows too: `OnlineEventAccess.objects.applying_to(owner)`, with
+  `own_first()` for the row that wins.
 
 A test runs both over a matrix of targets and requires them to agree.
 
 ```
 shown = whole school
         OR the student is listed
+        OR the student is a member of a listed, active, current-year group
         OR the student's class is listed
         OR (a branch or grade is selected
             AND the student's branch matches, if any branches are selected
@@ -108,14 +122,18 @@ and a refresh link. Buttons are plain `<a target="_blank" rel="noopener noreferr
 | URL | View | Notes |
 | --- | --- | --- |
 | `/student/online/?tab=today\|upcoming\|past` | `online_classes:online_page` | `student_required`, `never_cache`; `?partial=1` returns the list |
-| `POST /student/announcements/<id>/dismiss/` | `online_classes:dismiss_announcement` | CSRF-protected; 403 for urgent or non-dismissible, 404 outside the student's audience; idempotent; works without JS |
+| `/student/online/<id>/join/` | `online_classes:join` | «ورود» (§10.5): the link, or back to the page with why; `?test=1` for «آزمایش ورود» |
+| `POST /student/announcements/<id>/dismiss/` | `online_classes:dismiss_announcement` | CSRF-protected; 403 for urgent or non-dismissible, or while waiting for «متوجه شدم»; 404 outside the student's audience; idempotent; works without JS |
+| `POST /student/announcements/<id>/ack/` | `online_classes:acknowledge_announcement` | «متوجه شدم» (§10.6); 404 outside the audience or without `requires_ack`; idempotent |
 | `/student/dashboard/` | `student:dashboard` | Banners on top, then the card (`ONLINE_DASHBOARD_ITEMS` items); `?partial=1` returns the card |
 
 Secrets are masked inside `<details>`, so reveal works without JS; JS adds the copy button. Everything comes from
 `selectors.py`: four queries at most for the block (enrolment, events, the student's access rows, announcements),
-whatever the data. The page's total is locked in `test_student_pages.py`.
+whatever the data. The page's total is locked in `test_student_pages.py` (15 since Phase 2: the sidebar badge adds
+two). A load that shows new or changed cards adds one write (§10.4).
 
-**Banners:** `ANNOUNCEMENT_MAX_VISIBLE` at once; urgent first, then pinned, priority, newest. Dismissed banners
+**Banners:** `ANNOUNCEMENT_MAX_VISIBLE` at once; urgent first, then those waiting for the student's «متوجه شدم», then
+pinned, priority, newest. Dismissed banners
 don't use up the cap. Urgent ones can't be closed, and one raised to urgent later shows again despite an earlier
 dismissal. A linked event gives the banner a countdown or the event's cancelled or postponed status, but never
 its link or credentials. Images are public under `/media/` like every upload, so they must not carry private
@@ -252,7 +270,7 @@ shared with the calendar importer).
   - **Links:** each number opens the list page, filtered by class and/or access.
   - **Branch scope:** a non-superuser sees counts of their branches only, under «فقط دانش‌آموزان شعبه‌های شما». This
     includes whole-school items they can view but not change.
-  - **Queries:** a fixed number whatever the audience size (locked in tests: event page 25, announcement page 19).
+  - **Queries:** a fixed number whatever the audience size (locked in tests: event page 28, announcement page 20 since Phase 2).
 - **Student list page** (`<event or announcement>/<id>/students/`, `audience_students.html`):
   - **Access:** the same as the item's page. It needs view or change permission on the model, and an item outside the
     admin's items is a 404.
@@ -264,7 +282,7 @@ shared with the calendar importer).
   - **Access rows:** for a personal event, the column names what a row holds («لینک، رمز»), never a value. For admins
     who may change the event, it links to the row's page. A student without a row gets «افزودن ردیف» if the admin also
     has `add_onlineeventaccess`.
-  - **Queries:** a fixed number (locked: 18).
+  - **Queries:** a fixed number (locked: 19 since Phase 2).
 - **Adding one row** (`onlineeventaccess/add/?event=&student=&next=`): the access row add page exists only for a
   personal event given in `?event=` that the admin may change. Otherwise it's a 403, or a 404 for an unknown or shared
   event, and the rows list has no add button.
@@ -301,8 +319,103 @@ shared with the calendar importer).
 | `ANNOUNCEMENT_MAX_VISIBLE` | 3 | Banners shown at once |
 | `ONLINE_ACCESS_IMPORT_MAX_ROWS` | 1000 | Rows in one Excel file |
 | `ONLINE_ACCESS_KEYS` | environment | See §6 |
+| `ONLINE_NEW_DAYS` | 7 | An event never seen is «جدید» only if created within this many days (read in `changes.py`) |
+| `ONLINE_URGENT_CHANGE_HOURS` | 72 | The urgent banner offer works for events starting within this many hours (read in `changes.py`) |
 
-## 10. Later phases
+## 10. Phase 2, Part A
 
-Not built: custom groups (one M2M on `AudienceTargets`, one term in `audience.py`), teacher or supervisor authoring, open
-tracking (a redirect view and a table), recurring events (a nullable `series` FK).
+### 10.1 Student groups (`StudentGroup`)
+
+- Name, branch, academic year, members, description, active. Unique name per year and branch. Never deleted;
+  deactivate instead.
+- An audience target like a class: one more `groups` M2M on `AudienceTargets` and one more term in `audience.py`, in
+  both directions. Only active groups of the current year count.
+- New members must be currently enrolled in the group's branch. A member who moved since stays listed, marked
+  «خارج از شعبه‌ی گروه» on the member page, and is reached only while their enrolment matches the audience's other rules.
+- Admin: scoped to the admin's branches; members use the scoped student picker; the change page shows «N عضو», linking
+  to a paginated member list. The groups picker on events, series and announcements is an autocomplete of usable
+  groups in the admin's branches. «مخاطبان» names the groups.
+
+### 10.2 Weekly series (`OnlineSeries`, `series.py`)
+
+- **What it holds:** an event's details (`EventDetails`), the audience, weekdays (Thursday and Friday allowed, with a
+  note), one start and end time, a date range inside one academic year, `cancel_on_unplanned`, active.
+- **Concrete occurrences:** `sync_series(series)` makes real `OnlineEvent` rows (`series`, `occurrence_date`, unique
+  together) for every date that hasn't ended. Every save of a series runs it; it is idempotent.
+- **What a series edit changes:** future, not detached occurrences take the title, type, platform, subject, class
+  subject, description, access mode, link, leads, times and audience. Status, status note and `is_active` stay the
+  occurrence's own. Started occurrences never change.
+- **Detached:** editing one of those fields on an occurrence by itself marks it `detached` («جدا از سری»); the series no
+  longer changes it. «برگرداندن به سری» (a POST button on the occurrence page) clears the flag and re-applies the series.
+- **Dates that drop out:** future, not detached occurrences are deactivated, never deleted, and come back if the date
+  returns. Detached ones are kept and listed on the series page.
+- **Series page:** the audience summary, a link to its occurrences, partly closed dates, unplanned closures it is held
+  on, and detached occurrences whose date dropped out. Series are never deleted.
+- **Command:** `sync_online_series [--series ID] [--dry-run]`, the same code; the dry run rolls back.
+
+### 10.3 Closures
+
+- `academic_calendar` sends `closures_synced(start, end, academic_year)` from `sync_cancelled_sessions`, inside its
+  transaction, when closures may have changed (not for a timetable-only re-sync). `online_classes.signals` connects
+  `series.sync_closures`; the calendar never imports this app (a test checks the source).
+- **Rule:** a whole-day closure (no bell scope) that covers every class the occurrence's audience reaches cancels it:
+  «تعطیل رسمی» always, «تعطیلی غیرمنتظره» only with `cancel_on_unplanned`. The status note is the closure's title and
+  `closure` points at it. When no applying closure covers it any more, it is restored.
+- A closure covering part of the audience leaves the occurrence scheduled and is listed on the series page with its
+  type. Bell-scoped closures are ignored; Thursday and Friday have none.
+- A status set by hand on an occurrence (`status_by_hand`) is never changed by a sync.
+
+### 10.4 Changes, «جدید» and «تغییر کرد» (`changes.py`)
+
+- `OnlineEventChange` records time (old → new), link and platform (`••••••` only), status (old → new, with the note) and
+  «اطلاعات ورود» for one student. Every write path records: the event admin, series syncs («سری», no user), closure syncs
+  («تقویم», no user), the inline, the row pages and the import. A series row is recorded on each future, active, not
+  detached occurrence where the student has no row of their own.
+- The event page lists the latest ten in a closed «تغییرات اخیر» block: one query.
+- **Marks:** «جدید» for an event the student has never seen, created within `ONLINE_NEW_DAYS`; otherwise «تغییر کرد: …»
+  with the kinds recorded since the last view. Never on an ended card. The flags are subqueries of the events query.
+- **Seen:** `/student/online/` writes `OnlineEventSeen` for the cards it showed as new or changed, in one upsert, and
+  nothing when there were none. The dashboard shows the marks but never clears them.
+- **Badge:** «کلاس‌های آنلاین» in the student sidebar counts today's and upcoming events, not ended, that are new or
+  changed. `online_classes.context_processors.unseen` is lazy: two queries, only on pages that render it.
+- **Urgent banner offer:** on an event's change page, for admins with `add_announcement`, «ساختن اطلاعیه‌ی فوری برای
+  مخاطبان این رویداد». Acted on only when the time, link or status changed and the event starts within
+  `ONLINE_URGENT_CHANGE_HOURS` and hasn't ended; otherwise a message says why. The banner is urgent, linked to the event,
+  has its audience (groups included), runs from now to the event's end, and names what changed, never a link or secret.
+
+### 10.5 «ورود» and the open report
+
+- Cards link to `/student/online/<id>/join/`, never to the outside link, so a personal link never appears in our pages,
+  URLs or logs. The view applies the card's own rules:
+  - outside the audience, inactive, or without a current enrolment: 404;
+  - otherwise, when there is no way in right now, back to `/student/online/` with one of: «زمان ورود به این کلاس هنوز
+    نرسیده است.», «این کلاس تمام شده است.», «این کلاس لغو شده است.», «این کلاس به تعویق افتاده است؛ زمان جدید اعلام
+    می‌شود.», «لینک شما هنوز ثبت نشده؛ با مدرسه تماس بگیرید.», «این برنامه لینک ورود ندارد.» («کلاس» follows the event
+    type: آزمون، جلسه، برنامه);
+  - otherwise a redirect to the link, and `OnlineEventOpen` counts it (`get_or_create`, then `F()`).
+  - Headers: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. `?test=1` («آزمایش ورود») follows the credentials
+    window and is never counted. Nothing is counted on a refusal.
+- **Report:** on the event's summary and list page, «باز کرده · باز نکرده», a filter and «خروجی اکسل» of the current
+  filters (names, codes, class, first and last open, count; text cells only), with «باز کردن لینک به معنی حضور در کلاس
+  نیست». Superusers, and staff with `online_classes.view_open_report` (granted by hand), within their branches.
+
+### 10.6 Acknowledgements
+
+- `Announcement.requires_ack` («نیاز به «متوجه شدم»») and `AnnouncementAck`. The banner shows «متوجه شدم», a plain POST
+  form; until pressed it can't be closed. Pressing it also closes a banner that may be closed; an urgent one stays,
+  showing «تأیید شد».
+- The report is the same as opens: «تأیید کرده · تأیید نکرده», the filter and Excel, under `view_open_report`.
+
+### 10.7 Series-level access rows
+
+- `OnlineEventAccess` has `event` or `series`, exactly one (a check constraint), unique per owner and student.
+- On an occurrence the student's own row wins, as a whole row; otherwise the series row. The student page still reads
+  rows in one query.
+- The series page has the same summary, list page («افزودن ردیف» with `?series=…&next=…`), Excel template and import,
+  reveal and re-encryption. A series row edited from an occurrence's list returns there.
+- «حذف اطلاعات ورود سری‌های پایان‌یافته» (series list action) deletes a series' rows once its last occurrence has ended;
+  occurrences' own rows stay with them.
+
+### 10.8 Not built yet (Part B)
+
+Teacher and supporter authoring, their reports and the director's counts (plan §6).

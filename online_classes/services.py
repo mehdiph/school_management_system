@@ -1,10 +1,11 @@
 """Writes and rules of online classes; admin pages and the importer call these."""
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
-from . import audience
-from .models import AnnouncementDismissal, OnlineEvent, OnlineEventAccess
+from . import audience, changes
+from .models import AnnouncementAck, AnnouncementDismissal, OnlineEvent, OnlineEventAccess, OnlineEventOpen
 
 COPY_SUFFIX = " (کپی)"
 
@@ -36,6 +37,39 @@ def duplicate_event(event, user=None):
     return copy
 
 
+def record_open(event, student_profile):
+    """One more open of the event's link by the student (D13): one row per pair, counted with ``F()``."""
+
+    now = timezone.now()
+    row, created = OnlineEventOpen.objects.get_or_create(
+        event=event, student=student_profile, defaults={"first_opened_at": now, "last_opened_at": now}
+    )
+    if not created:
+        OnlineEventOpen.objects.filter(pk=row.pk).update(count=F("count") + 1, last_opened_at=now)
+    return row
+
+
+def mark_seen(cards, student_id):
+    """The student has now seen the new or changed cards of a page (D10): one upsert, or nothing."""
+
+    return changes.mark_seen([card.event for card in cards if card.is_marked], student_id)
+
+
+def acknowledge(announcement, student_profile):
+    """
+    «متوجه شدم» (D15): idempotent. A banner that may be closed is closed too,
+    so a parent taps once; an urgent one stays, showing «تأیید شد».
+    """
+
+    AnnouncementAck.objects.get_or_create(
+        announcement=announcement, student=student_profile, defaults={"acknowledged_at": timezone.now()}
+    )
+    if announcement.can_be_dismissed:
+        dismiss(announcement, student_profile)
+        return True
+    return False
+
+
 def dismiss(announcement, student_profile):
     """Idempotent: a repeated click changes nothing."""
 
@@ -45,7 +79,7 @@ def dismiss(announcement, student_profile):
 def missing_access(event):
     """The current enrolments of a personal-mode event's audience with no access row."""
 
-    have = OnlineEventAccess.objects.filter(event=event).values_list("student_id", flat=True)
+    have = OnlineEventAccess.objects.applying_to(event).values_list("student_id", flat=True)
     return audience.reached_enrollments(event).exclude(student__in=have)
 
 
@@ -58,6 +92,16 @@ def clear_access_rows(events):
     return deleted
 
 
+def clear_series_access_rows(series_list):
+    """Deletes the rows of series whose last occurrence has ended (D3); occurrences' own rows are left. Returns how many went."""
+
+    from .series import has_ended
+
+    ended = [item.pk for item in series_list if has_ended(item)]
+    deleted, _ = OnlineEventAccess.objects.filter(series__in=ended).delete()
+    return deleted
+
+
 @transaction.atomic
 def save_access_import(plan, user=None):
     """
@@ -66,23 +110,32 @@ def save_access_import(plan, user=None):
     is stored: a file of corrected passwords can't wipe links (D18).
     """
 
-    OnlineEvent.objects.select_for_update().get(pk=plan.event.pk)
+    owner = plan.event  # an event or a series (Phase 2, D3)
+    type(owner).objects.select_for_update().get(pk=owner.pk)
     existing = {
         row.student_id: row
-        for row in OnlineEventAccess.objects.select_for_update().filter(event=plan.event)
+        for row in OnlineEventAccess.objects.select_for_update().of(owner)
     }
 
     created = updated = 0
+    noticed = []
     for item in plan.rows_to_save:
         row = existing.get(item.student.pk)
         if row is None:
-            row = OnlineEventAccess(event=plan.event, student=item.student)
+            row = OnlineEventAccess(student=item.student)
+            row.set_owner(owner)
             created += 1
         else:
             updated += 1
+        way_in = row.pk is None or bool(item.url or item.password or item.access_code) or (
+            bool(item.username) and item.username != row.username
+        )
         row.set_secrets(url=item.url, password=item.password, access_code=item.access_code)
         row.username = item.username or row.username
         row.note = item.note or row.note
         row.updated_by = user
         row.save()
+        if way_in:
+            noticed.append(row)  # D9; a note alone is not a change
+    changes.record_access_many(noticed, user=user)
     return created, updated

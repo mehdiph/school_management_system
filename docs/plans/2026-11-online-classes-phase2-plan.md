@@ -368,3 +368,19 @@ director page. The detailed outline is written into this plan after Part A is me
   migrations (`online_classes` 0003…) are the only pending ones at its deploy. The notes cover the backup,
   migrations, `collectstatic`, permissions to grant by hand (`view_open_report`), and briefing admins and families on
   «جدید» and «متوجه شدم».
+
+## 5. Progress (Part A, on `feature/online-phase2-a`)
+
+Updated with each commit. "Done" means code, migration and passing tests. The three §1 steps share one
+commit: the series admin, the access admin and the closure sync touch the same files.
+
+| Step | State | Commit |
+|---|---|---|
+| §2 Groups: model, `groups` target and term in `audience.py`, branch rules, scoped pickers, group admin and member list (migration 0003) | done | `34a4bcc` |
+| §1 Series: model, occurrences, generation on save, detach / «برگرداندن به سری», `sync_online_series` (migration 0004) | done | `4e62a95` |
+| §1 Series-level access rows (owner field, import, list page, add page, reveal, re-encryption; migration 0005). The change-log entries of D3 come with §3 | done | `4e62a95` |
+| §1 Closures through `closures_synced` (by type, `cancel_on_unplanned`, partial warning) | done | `4e62a95` |
+| §3 Change log, «جدید» / «تغییر کرد», sidebar badge, urgent banner offer (migration 0006) | done | `2d832d0` |
+| §4 Join view, opens, open report and Excel (migration 0007, permission `view_open_report`) | done | `178de1e` |
+| §5 Acknowledgements and their report (migration 0008) | done | `9cf2039` |
+| Docs, report, full PostgreSQL and SQLite runs, browser check | done (1 blog failure, also on main; see report §7) | a68be91 |

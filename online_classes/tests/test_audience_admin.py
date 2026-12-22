@@ -161,7 +161,10 @@ class PageSummaryTests(AdminBase, TestCase):
             for _ in range(19):
                 make_access(self.event, self.enrol(school_class), password="p")
         self.assertEqual(measure(), small)
-        self.assertEqual(small, [25, 19])  # locked: event page, announcement page
+        # Locked: event page, announcement page. Phase 2 groups added one prefetch per load of the item; the
+        # event page loads it twice (``OnlineEventAdmin.change_view`` and Django's own), so 25 -> 27, 19 -> 20.
+        # Phase 2 §3 added the event page's «تغییرات اخیر», one query whatever their number: 27 -> 28.
+        self.assertEqual(small, [28, 20])
 
 
 class ListPageTests(AdminBase, TestCase):
@@ -250,7 +253,7 @@ class ListPageTests(AdminBase, TestCase):
             response = self.client.get(url)
         self.assertEqual(len(response.context["lines"]), 63)
         self.assertEqual(len(large), len(small))
-        self.assertEqual(len(small), 18)  # locked
+        self.assertEqual(len(small), 19)  # locked; Phase 2 groups added the item's groups prefetch (18 -> 19)
 
 
 class AddRowTests(AdminBase, TestCase):

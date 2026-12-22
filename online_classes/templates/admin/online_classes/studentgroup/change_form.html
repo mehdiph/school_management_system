@@ -1,0 +1,14 @@
+{% extends "admin/change_form.html" %}
+{% load jalali_tags %}
+
+{% block after_field_sets %}
+  {{ block.super }}
+  {% if members_url %}
+  <fieldset class="module aligned online-audience">
+    <h2>اعضا</h2>
+    <div class="form-row">
+      <p class="online-audience__summary"><a href="{{ members_url }}">{{ members_count|fa_digits }} عضو</a></p>
+    </div>
+  </fieldset>
+  {% endif %}
+{% endblock %}

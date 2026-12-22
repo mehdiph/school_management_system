@@ -112,6 +112,7 @@ TEMPLATES = [
                 'core.context_processors.topbar.topbar_context',
                 'website.context_processors.site_settings',
                 'blog.context_processors.authoring',
+                'online_classes.context_processors.unseen',
             ],
         },
     },
@@ -258,6 +259,11 @@ ONLINE_PAST_DAYS = 14
 ONLINE_DASHBOARD_ITEMS = 5             # items in the dashboard's card
 ANNOUNCEMENT_MAX_VISIBLE = 3           # banners shown at once
 ONLINE_ACCESS_IMPORT_MAX_ROWS = 1000   # rows in one Excel file of personal access
+# Phase 2 (read only in online_classes/changes.py): an event a student has
+# never seen is «جدید» only if it was created this many days ago at most;
+# the urgent banner offer applies to events starting within this many hours.
+ONLINE_NEW_DAYS = 7
+ONLINE_URGENT_CHANGE_HOURS = 72
 # Keys encrypting personal passwords, codes and links at rest, comma separated
 # Fernet keys: the first encrypts, all decrypt. If they are lost the secrets
 # are gone. Generating, backing up and rotating: docs/apps/online_classes.md.

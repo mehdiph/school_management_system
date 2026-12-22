@@ -1,4 +1,5 @@
-from django.http import Http404, HttpResponse
+from django.contrib import messages
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
@@ -18,9 +19,52 @@ def online_page(request):
     tab = request.GET.get("tab", Tab.TODAY)
     if tab not in Tab.values:
         raise Http404
-    context = selectors.online_page(request.user.student_profile, tab)
+    profile = request.user.student_profile
+    context = selectors.online_page(profile, tab)
+    # Shown now, so seen: the marks go on the next load (D10). The dashboard never clears them.
+    services.mark_seen(context["cards"], profile.pk)
     template = "online_classes/_page_list.html" if request.GET.get("partial") == "1" else "online_classes/online_page.html"
     return render(request, template, context)
+
+
+@student_required
+@never_cache
+def join(request, pk):
+    """
+    «ورود» (D13): records the open and redirects to the link, which never
+    appears in our pages, URLs or logs. Outside the audience is a 404; in it
+    but not now, back to the student's page with why. ``?test=1``
+    («آزمایش ورود») follows the credentials window and is not counted.
+    """
+
+    test = request.GET.get("test") == "1"
+    profile = request.user.student_profile
+    target = selectors.join_target(profile, pk, test=test)
+    if target.refusal:
+        messages.info(request, target.refusal)
+        response = redirect("online_classes:online")
+    else:
+        if not test:
+            services.record_open(target.card.event, profile)
+        response = HttpResponseRedirect(target.url)
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@student_required
+@require_POST
+def acknowledge_announcement(request, pk):
+    """«متوجه شدم» (D15): a plain form. Outside the audience or display window is a 404."""
+
+    profile = request.user.student_profile
+    announcement = get_object_or_404(selectors.live_announcements(current_enrollment(profile)), pk=pk)
+    if not announcement.requires_ack:
+        raise Http404
+    services.acknowledge(announcement, profile)
+    if request.GET.get("partial") == "1":
+        return HttpResponse(status=204)
+    return redirect("student:dashboard")
 
 
 @student_required
@@ -35,6 +79,8 @@ def dismiss_announcement(request, pk):
     announcement = get_object_or_404(selectors.live_announcements(current_enrollment(profile)), pk=pk)
     if not announcement.can_be_dismissed:
         return HttpResponse(status=403)
+    if announcement.requires_ack and not announcement.acks.filter(student=profile).exists():
+        return HttpResponse(status=403)  # «متوجه شدم» first (D15)
     services.dismiss(announcement, profile)
     if request.GET.get("partial") == "1":
         return HttpResponse(status=204)

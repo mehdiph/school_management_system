@@ -234,6 +234,13 @@ All dates may be `datetime.date` or `jdatetime.date`. The service works in Grego
 
 `academic_calendar.signals.resync_later(class_subject_ids)` queues `sync_class_subjects` for after the current transaction commits.
 
+**`academic_calendar.signals.closures_synced`** (Phase 2 of online classes, ADR-028): `sync_cancelled_sessions` sends it
+with `start`, `end` (Gregorian, inclusive) and `academic_year`, inside its transaction, whenever it was not narrowed to
+`class_subjects` (a timetable-only re-sync sends nothing). Every path that changes closures goes through that sync (the
+admin's create, edit, deactivate and type change, the importer, `sync_calendar_sessions`), so a receiver sees all of
+them; a dry run rolls the receiver's writes back with the sync's. `online_classes` connects to it to cancel or restore
+the occurrences of weekly online classes. This app never imports the apps that listen.
+
 ### 4.4 `ClassSchedule`: no new Thursday slots
 
 `ClassSchedule.DayChoices.THURSDAY` stays (legacy rows still display), but a slot cannot **become** a Thursday slot on any write path: `save()`/`clean()`, `bulk_create`, `bulk_update`, `update`, and the admin timetable editor, which only keeps an unchanged legacy Thursday cell. The message is «ثبت برنامه در روز پنج‌شنبه مجاز نیست؛ پنج‌شنبه و جمعه تعطیل هستند.» To find legacy rows:

@@ -23,7 +23,7 @@ HEADER_FILL = PatternFill("solid", fgColor="FAEAD2")
 SPARE_ROWS = 20
 
 
-def _write_text(sheet, row, column, value):
+def write_text_cell(sheet, row, column, value):
     """A cell that is always text: a name starting with «=» must not become a formula."""
 
     cell = sheet.cell(row=row, column=column, value=value)
@@ -48,9 +48,9 @@ def build_template(event):
     enrollments = list(audience.reached_enrollments(event))
     for number, enrollment in enumerate(enrollments, start=2):
         student = enrollment.student
-        _write_text(sheet, number, COLUMNS.index(STUDENT_CODE) + 1, student.student_code or "")
-        _write_text(sheet, number, COLUMNS.index(NATIONAL_CODE) + 1, student.user.national_code or "")
-        _write_text(sheet, number, COLUMNS.index(NAME) + 1, student.user.get_full_name())
+        write_text_cell(sheet, number, COLUMNS.index(STUDENT_CODE) + 1, student.student_code or "")
+        write_text_cell(sheet, number, COLUMNS.index(NATIONAL_CODE) + 1, student.user.national_code or "")
+        write_text_cell(sheet, number, COLUMNS.index(NAME) + 1, student.user.get_full_name())
 
     last_row = len(enrollments) + 1 + SPARE_ROWS
     for index, title in enumerate(COLUMNS, start=1):
@@ -62,7 +62,7 @@ def build_template(event):
     guide.sheet_view.rightToLeft = True
     guide.column_dimensions["A"].width = 100
     notes = [
-        f"رویداد: {event.title}",
+        f"{event._meta.verbose_name}: {event.title}",
         "هر دانش‌آموز با کد دانش‌آموزی یا کد ملی شناخته می‌شود؛ «نام دانش‌آموز» فقط برای راهنمایی شماست.",
         "ردیفی که لینک، نام کاربری، رمز، کد و توضیحش خالی باشد نادیده گرفته می‌شود.",
         "در ارسال دوباره، خانه‌ی خالی مقدار ثبت‌شده را تغییر نمی‌دهد.",

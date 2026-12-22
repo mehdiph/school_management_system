@@ -31,6 +31,7 @@ from student.models.student_profile import StudentProfile
 
 from . import audience, crypto
 from .models import OnlineEventAccess
+from .models.access import owner_field
 from .validators import clean_url, validate_https_url
 
 STUDENT_CODE = "کد دانش‌آموزی"
@@ -143,10 +144,14 @@ def read_rows(uploaded_file):
     return spreadsheet.read_rows(uploaded_file, COLUMNS, settings.ONLINE_ACCESS_IMPORT_MAX_ROWS)
 
 
-def seal(event, user, rows, filename):
-    """The preview's cells as one encrypted token, tied to this event and this admin."""
+def _owner_key(owner):
+    return f"{owner_field(owner)}:{owner.pk}"
 
-    return crypto.encrypt(json.dumps({"event": event.pk, "user": user.pk, "rows": rows, "filename": filename}))
+
+def seal(event, user, rows, filename):
+    """The preview's cells as one encrypted token, tied to this event (or series) and this admin."""
+
+    return crypto.encrypt(json.dumps({"owner": _owner_key(event), "user": user.pk, "rows": rows, "filename": filename}))
 
 
 def unseal(token, event, user):
@@ -156,7 +161,7 @@ def unseal(token, event, user):
         data = json.loads(crypto.decrypt(token or "", ttl=PREVIEW_SECONDS) or "null")
     except crypto.DecryptionFailed:
         return None
-    if not data or data["event"] != event.pk or data["user"] != user.pk:
+    if not data or data.get("owner") != _owner_key(event) or data["user"] != user.pk:
         return None
     return data["rows"], data["filename"]
 
@@ -197,7 +202,7 @@ def validate(raw_rows, event, acting_user):
     }
     branch_of = {student_id: place[0] for student_id, place in placement.items()}
     in_audience = set(audience.reached_enrollments(event).values_list("student_id", flat=True))
-    existing = set(OnlineEventAccess.objects.filter(event=event).values_list("student_id", flat=True))
+    existing = set(OnlineEventAccess.objects.of(event).values_list("student_id", flat=True))
     allowed = None if acting_user.is_superuser else set(access.get_accessible_branch_ids(acting_user))
     domains = event.platform.allowed_domains if event.platform_id else ""
 

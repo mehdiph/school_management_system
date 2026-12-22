@@ -27,6 +27,10 @@ ONLINE = reverse("online_classes:online")
 DASHBOARD = reverse("student:dashboard")
 
 
+def join_url(event):
+    return reverse("online_classes:join", args=[event.pk])
+
+
 def png(name):
     buffer = BytesIO()
     Image.new("RGB", (40, 40), (200, 100, 50)).save(buffer, format="PNG")
@@ -54,6 +58,13 @@ class ClockMixin(SchoolMixin):
 
     def page(self, tab="today"):
         return self.client.get(ONLINE, {"tab": tab})
+
+    def joins_to(self, event, test=False):
+        """Where the card's «ورود» (or «آزمایش ورود») sends the student now: the link, or back to ``ONLINE``."""
+
+        response = self.client.get(join_url(event), {"test": "1"} if test else {})
+        self.assertEqual(response.status_code, 302)
+        return response["Location"]
 
 
 class TabTests(ClockMixin, TestCase):
@@ -180,40 +191,45 @@ class JoinWindowTests(ClockMixin, TestCase):
         event = make_event(join_url="https://example.com/room-xyz")
         start, end = event.start, event.end
 
+        # Since Phase 2 the button goes through the join view (D13): the link itself is never in the page.
         self.at(start - timedelta(minutes=15, seconds=1))
         response = self.page()
-        self.assertNotContains(response, "room-xyz")
+        self.assertNotContains(response, 'class="online-join" href')
         self.assertContains(response, "دکمه‌ی ورود از")
         self.assertContains(response, "data-countdown")
+        self.assertEqual(self.joins_to(event), ONLINE)
 
         self.at(start - timedelta(minutes=15))
-        self.assertContains(self.page(), "room-xyz")
+        self.assertContains(self.page(), f'class="online-join" href="{join_url(event)}"')
+        self.assertNotContains(self.page(), "room-xyz")
+        self.assertEqual(self.joins_to(event), "https://example.com/room-xyz")
 
         self.at(end - timedelta(seconds=1))
-        self.assertContains(self.page(), "room-xyz")
+        self.assertEqual(self.joins_to(event), "https://example.com/room-xyz")
 
         self.at(end)
-        self.assertNotContains(self.page("past"), "room-xyz")
+        self.assertNotContains(self.page("past"), "online-join")
+        self.assertEqual(self.joins_to(event), ONLINE)
 
     def test_links_open_in_a_new_tab_safely(self):
-        make_event(start_at=NOW - timedelta(minutes=1), join_url="https://example.com/room-xyz")
+        event = make_event(start_at=NOW - timedelta(minutes=1), join_url="https://example.com/room-xyz")
         self.assertContains(
             self.page(),
-            'href="https://example.com/room-xyz" target="_blank" rel="noopener noreferrer"',
+            f'href="{join_url(event)}" target="_blank" rel="noopener noreferrer"',
         )
 
     def test_per_event_override(self):
         event = make_event(join_lead_minutes=60, join_url="https://example.com/room-xyz")
         self.at(event.start - timedelta(minutes=61))
-        self.assertNotContains(self.page(), "room-xyz")
+        self.assertEqual(self.joins_to(event), ONLINE)
         self.at(event.start - timedelta(minutes=60))
-        self.assertContains(self.page(), "room-xyz")
+        self.assertEqual(self.joins_to(event), "https://example.com/room-xyz")
 
     def test_setting_moves_the_default(self):
         event = make_event(join_url="https://example.com/room-xyz")
         self.at(event.start - timedelta(minutes=20))
         with override_settings(ONLINE_JOIN_LEAD_MINUTES=30):
-            self.assertContains(self.page(), "room-xyz")
+            self.assertEqual(self.joins_to(event), "https://example.com/room-xyz")
 
     def test_cancelled_has_no_link_and_shows_why(self):
         make_event(
@@ -286,7 +302,9 @@ class CredentialsTests(ClockMixin, TestCase):
         self.at(event.start - timedelta(minutes=15))
         response = self.page()
         self.assertContains(response, "pw-secret")
-        self.assertContains(response, 'class="online-join" href="https://example.com/personal-link"')
+        self.assertContains(response, f'class="online-join" href="{join_url(event)}"')
+        self.assertNotContains(response, "personal-link")
+        self.assertEqual(self.joins_to(event), "https://example.com/personal-link")
 
     def test_closed_after_the_end(self):
         event = self.make()
@@ -321,13 +339,15 @@ class CredentialsTests(ClockMixin, TestCase):
         response = self.page("upcoming")
         self.assertContains(response, "pw-secret")
         self.assertContains(response, "آزمایش ورود")
-        self.assertContains(response, 'href="https://example.com/personal-link" target="_blank" rel="noopener noreferrer"')
+        self.assertContains(response, f'href="{join_url(event)}?test=1" target="_blank" rel="noopener noreferrer"')
         self.assertNotContains(response, 'class="online-join" href')
         self.assertContains(response, "دکمه‌ی ورود از")
+        self.assertEqual(self.joins_to(event, test=True), "https://example.com/personal-link")
+        self.assertEqual(self.joins_to(event), ONLINE, "the test link doesn't open the class early")
 
         self.at(event_start - timedelta(minutes=15))
         response = self.page()
-        self.assertContains(response, 'class="online-join" href="https://example.com/personal-link"')
+        self.assertContains(response, f'class="online-join" href="{join_url(event)}"')
         self.assertNotContains(response, "آزمایش ورود")
 
     def test_a_lead_shorter_than_the_join_lead_never_delays_them(self):
@@ -390,7 +410,7 @@ class CredentialsTests(ClockMixin, TestCase):
         event = self.make()
         self.at(event.start)
         response = self.client.get(DASHBOARD)
-        self.assertContains(response, 'class="online-join" href="https://example.com/personal-link"')
+        self.assertContains(response, f'class="online-join" href="{join_url(event)}"')
         self.assertNotContains(response, "pw-secret")
         self.assertContains(response, "دیدن نام کاربری و رمز")
 
@@ -617,7 +637,9 @@ class AnnouncementTests(ClockMixin, TestCase):
         self.assertEqual(self.client.post(url).status_code, 204)
 
 
-LOCKED_PAGE_QUERIES = 13
+#: Phase 2 added the sidebar badge, read lazily: the current enrolment, then one events query (D11), so 13 -> 15.
+#: A load showing new or changed cards adds one write (the «دیده شد» upsert, D10); the locked load shows none.
+LOCKED_PAGE_QUERIES = 15
 
 
 class QueryCountTests(ClockMixin, TestCase):
@@ -648,9 +670,12 @@ class QueryCountTests(ClockMixin, TestCase):
 
     def test_page_does_not_grow_with_the_data(self):
         self._seed(1)
-        self.page()  # the first request also fills the site-wide caches
+        self.page()  # the first request also fills the site-wide caches, and marks the cards seen
         small = self._count(ONLINE, tab="today")
         self._seed(30)
+        # 30 new cards: one upsert marks them all seen (D10), whatever their number...
+        self.assertEqual(self._count(ONLINE, tab="today"), small + 1)
+        # ...and the next load has nothing to write.
         self.assertEqual(self._count(ONLINE, tab="today"), small)
 
     def test_dashboard_does_not_grow_with_the_data(self):

@@ -17,19 +17,25 @@
         · <a href="{{ url }}?access=with">{{ counts.with_row|fa_digits }} با ردیف دسترسی</a>
         · <a href="{{ url }}?access=without"><strong>{{ counts.missing|fa_digits }} بدون ردیف</strong></a>
       {% endif %}
+      {% if audience.tracking %}
+        · <a href="{{ url }}?tracked=done">{{ counts.done|fa_digits }} {{ audience.tracking.done_label }}</a>
+        · <a href="{{ url }}?tracked=not">{{ counts.not_done|fa_digits }} {{ audience.tracking.not_done_label }}</a>
+      {% endif %}
     </p>
+    {% if audience.tracking.note %}<p class="help">{{ audience.tracking.note }}</p>{% endif %}
     {% if counts.classes %}
     <details class="online-audience__classes">
       <summary>به تفکیک کلاس ({{ counts.classes|length|fa_digits }} کلاس)</summary>
       <div class="results">
       <table>
-        <thead><tr><th>کلاس</th><th>مخاطب</th>{% if counts.with_access %}<th>بدون ردیف</th>{% endif %}</tr></thead>
+        <thead><tr><th>کلاس</th><th>مخاطب</th>{% if counts.with_access %}<th>بدون ردیف</th>{% endif %}{% if audience.tracking %}<th>{{ audience.tracking.done_label }}</th>{% endif %}</tr></thead>
         <tbody>
         {% for row in counts.classes %}
           <tr>
             <td>{{ row.label }}</td>
             <td><a href="{{ url }}?class={{ row.class_id }}">{{ row.total|fa_digits }}</a></td>
             {% if counts.with_access %}<td>{% if row.missing %}<a href="{{ url }}?class={{ row.class_id }}&amp;access=without">{{ row.missing|fa_digits }}</a>{% else %}۰{% endif %}</td>{% endif %}
+            {% if audience.tracking %}<td><a href="{{ url }}?class={{ row.class_id }}&amp;tracked=done">{{ row.done|fa_digits }}</a></td>{% endif %}
           </tr>
         {% endfor %}
         </tbody>

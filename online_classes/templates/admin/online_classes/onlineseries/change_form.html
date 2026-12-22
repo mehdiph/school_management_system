@@ -1,0 +1,50 @@
+{% extends "admin/change_form.html" %}
+{% load jalali_tags %}
+{% comment %}
+  A weekly series: its audience (the shared summary), then its occurrences and what
+  needs a look: dates a closure covers only in part, unplanned closures it is held on,
+  and detached occurrences whose date is no longer in the series (D2, D4).
+{% endcomment %}
+
+{% block object-tools-items %}
+  {% if can_import %}
+    <li><a href="{% url 'admin:online_classes_onlineseries_access_import' original.pk %}">ورود اطلاعات شخصی از اکسل</a></li>
+    <li><a href="{% url 'admin:online_classes_onlineseries_access_template' original.pk %}">دانلود قالب</a></li>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}
+
+{% block after_field_sets %}
+  {{ block.super }}
+  {% if audience %}{% include "admin/online_classes/_audience_report.html" %}{% endif %}
+  {% if occurrences_url %}
+  <fieldset class="module aligned online-audience">
+    <h2>جلسه‌ها</h2>
+    <div class="form-row">
+      <p><a href="{{ occurrences_url }}">همه‌ی جلسه‌های این سری</a></p>
+      {% with report=series_report %}
+      {% if report.partial %}
+        <p><strong>تعطیلی بخشی از مخاطبان</strong> (جلسه برقرار می‌ماند؛ در صورت نیاز آن را با دست لغو کنید یا مخاطبان را محدود کنید):</p>
+        <ul>
+        {% for note in report.partial %}
+          <li>{{ note.day|jalali_date }}: {{ note.closure.title }} ({{ note.type_label }})</li>
+        {% endfor %}
+        </ul>
+      {% endif %}
+      {% if report.held %}
+        <p>در این تعطیلی‌های غیرمنتظره جلسه برگزار می‌شود:</p>
+        <ul>{% for note in report.held %}<li>{{ note.day|jalali_date }}: {{ note.closure.title }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if report.detached_dropped %}
+        <p><strong>جلسه‌های جدا از سری که تاریخشان دیگر در سری نیست</strong> (نگه داشته شده‌اند؛ اگر لازم نیستند غیرفعالشان کنید):</p>
+        <ul>
+        {% for event in report.detached_dropped %}
+          <li><a href="{% url 'admin:online_classes_onlineevent_change' event.pk %}">{{ event.occurrence_date|jalali_date }}</a></li>
+        {% endfor %}
+        </ul>
+      {% endif %}
+      {% endwith %}
+    </div>
+  </fieldset>
+  {% endif %}
+{% endblock %}

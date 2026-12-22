@@ -6,16 +6,18 @@ it may be shown, so it can't reach a template too early (D11, D12).
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.conf import settings
+from django.db.models import Q
+from django.http import Http404
 from django.utils import timezone
 
 from core.templatetags.jalali_tags import fa_digits, format_jalali
 from school.colors import is_hex_color, safe_hex
 from student.selectors import current_enrollment
 
-from . import audience, crypto
+from . import audience, changes, crypto
 from .models import Announcement, OnlineEvent, OnlineEventAccess
 from .models.event import Tab
 from .validators import safe_https_url
@@ -65,10 +67,21 @@ class EventCard:
     has_row: bool = False
     has_personal_link: bool = False
     credentials_failed: bool = False
+    #: «جدید», or what «تغییر کرد» since the student last saw it (Phase 2, D10); never on an ended card.
+    is_new: bool = False
+    changed: list = field(default_factory=list)
 
     @property
     def state(self):
         return self.event.state_at(self.now)
+
+    @property
+    def is_marked(self):
+        return self.is_new or bool(self.changed)
+
+    @property
+    def changed_text(self):
+        return "، ".join(self.changed)
 
     @property
     def is_live(self):
@@ -197,6 +210,12 @@ def _events():
     return OnlineEvent.objects.visible().select_related("platform", "subject")
 
 
+def _events_plain():
+    """Only what the badge reads: no description, no joins."""
+
+    return OnlineEvent.objects.visible().only("pk", "created_at", "start_at", "end_at", "status")
+
+
 def _attach_access(card, row):
     """Copies a row into its card, decrypting only what may be shown right now."""
 
@@ -227,12 +246,28 @@ def _attach_access(card, row):
 
 def _cards(events, enrollment, now):
     cards = [EventCard(event=event, now=now) for event in events]
+    for card in cards:
+        if card.state != OnlineEvent.State.ENDED or card.event.is_postponed:
+            card.is_new = changes.is_new(card.event, now)
+            card.changed = [] if card.is_new else changes.changed_kinds(card.event)
 
     personal = {card.event.pk: card for card in cards if card.is_personal}
     if personal:
-        rows = OnlineEventAccess.objects.filter(student_id=enrollment.student_id, event__in=personal)
-        for row in rows:
-            _attach_access(personal[row.event_id], row)
+        # One query for both kinds of row; an occurrence's own row wins over its series' row (Phase 2, D3).
+        series_ids = {card.event.series_id for card in personal.values() if card.event.series_id}
+        owners = Q(event__in=personal)
+        if series_ids:
+            owners |= Q(series__in=series_ids)
+        own, by_series = {}, {}
+        for row in OnlineEventAccess.objects.filter(owners, student_id=enrollment.student_id):
+            if row.event_id:
+                own[row.event_id] = row
+            else:
+                by_series[row.series_id] = row
+        for event_id, card in personal.items():
+            row = own.get(event_id) or by_series.get(card.event.series_id)
+            if row is not None:
+                _attach_access(card, row)
 
     for card in cards:
         if card.event.access_mode == OnlineEvent.AccessMode.SHARED and card.event.can_join_at(now):
@@ -244,7 +279,7 @@ def event_cards(enrollment, tab):
     """The cards of one tab of ``/student/online/``: two queries at most."""
 
     now = timezone.now()
-    events = audience.visible_to(_events().in_tab(tab).in_order(tab), enrollment)
+    events = changes.marks(audience.visible_to(_events().in_tab(tab).in_order(tab), enrollment), enrollment.student_id)
     return _cards(events, enrollment, now)
 
 
@@ -252,8 +287,73 @@ def dashboard_cards(enrollment):
     """The dashboard's card: live first, then today's, then the next few."""
 
     now = timezone.now()
-    events = audience.visible_to(_events().current_or_coming().in_order(), enrollment)
+    events = changes.marks(audience.visible_to(_events().current_or_coming().in_order(), enrollment), enrollment.student_id)
     return _cards(events[:settings.ONLINE_DASHBOARD_ITEMS], enrollment, now)
+
+
+def unseen_count(student_profile):
+    """
+    The sidebar badge (D11): today's and upcoming events, not ended, that are
+    new or changed for the student. Two queries: the enrolment, then the events.
+    """
+
+    enrollment = current_enrollment(student_profile)
+    if enrollment is None:
+        return 0
+    now = timezone.now()
+    events = changes.marks(audience.visible_to(_events_plain().current_or_coming(), enrollment), enrollment.student_id)
+    return sum(1 for event in events if changes.is_new(event, now) or changes.changed_kinds(event))
+
+
+@dataclass
+class JoinTarget:
+    """Where «ورود» goes (D13): the link, or the student's own page with why not."""
+
+    card: EventCard
+    url: str = ""
+    refusal: str = ""
+
+
+def join_target(student_profile, pk, test=False):
+    """
+    The rules of the card, applied to one event: ``Http404`` outside the
+    student's audience or without a current enrolment; otherwise a
+    ``JoinTarget`` with the link, or the plain reason there is none.
+    ``test`` («آزمایش ورود») follows the credentials window instead.
+    """
+
+    enrollment = current_enrollment(student_profile)
+    if enrollment is None:
+        raise Http404
+    event = audience.visible_to(_events(), enrollment).filter(pk=pk).first()
+    if event is None:
+        raise Http404
+    now = timezone.now()
+    card = _cards([event], enrollment, now)[0]
+    noun = event.kind_noun
+    target = JoinTarget(card=card)
+    if event.is_cancelled:
+        target.refusal = f"این {noun} لغو شده است."
+    elif event.is_postponed:
+        target.refusal = f"این {noun} به تعویق افتاده است؛ زمان جدید اعلام می‌شود."
+    elif card.state == OnlineEvent.State.ENDED:
+        target.refusal = f"این {noun} تمام شده است."
+    elif card.is_info_only:
+        target.refusal = "این برنامه لینک ورود ندارد."
+    elif card.is_personal and not card.has_row:
+        target.refusal = "لینک شما هنوز ثبت نشده؛ با مدرسه تماس بگیرید."
+    elif card.credentials_failed:
+        target.refusal = "اطلاعات ورود شما باز نشد؛ با مدرسه تماس بگیرید."
+    else:
+        # The card's own links: set only inside the join window (or, for a test, the credentials window).
+        target.url = (card.test_url or card.join_url) if test else card.join_url
+        if target.url:
+            pass
+        elif not (card.has_personal_link or event.join_url):
+            target.refusal = "این برنامه لینک ورود ندارد."
+        else:
+            target.refusal = f"زمان ورود به این {noun} هنوز نرسیده است."
+    return target
 
 
 def refresh_seconds(cards):
@@ -273,6 +373,20 @@ class Banner:
     event_note: str = ""
     seconds_to_event: int = None
     countdown: str = ""
+
+    @property
+    def needs_ack(self):
+        """Waiting for «متوجه شدم»: it can't be closed until then (D15)."""
+
+        return self.announcement.requires_ack and not getattr(self.announcement, "acknowledged", False)
+
+    @property
+    def acknowledged(self):
+        return self.announcement.requires_ack and getattr(self.announcement, "acknowledged", False)
+
+    @property
+    def can_close(self):
+        return self.announcement.can_be_dismissed and not self.needs_ack
 
 
 def _banner(announcement, now):
@@ -305,6 +419,7 @@ def banners(enrollment):
     announcements = (
         live_announcements(enrollment)
         .not_dismissed_by(enrollment.student_id)
+        .with_ack_of(enrollment.student_id)
         .in_order()
         .select_related("event")[:settings.ANNOUNCEMENT_MAX_VISIBLE]
     )

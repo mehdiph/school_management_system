@@ -1,4 +1,5 @@
 {% extends "admin/change_form.html" %}
+{% load jalali_tags %}
 
 {% block object-tools-items %}
   {% if can_import %}
@@ -14,4 +15,42 @@
 {% block after_field_sets %}
   {{ block.super }}
   {% if audience %}{% include "admin/online_classes/_audience_report.html" %}{% endif %}
+  {% if recent_changes %}
+  {# What students are told changed (D9): links and secrets only as ••••••. #}
+  <fieldset class="module aligned online-audience">
+    <details>
+      <summary><h2 style="display:inline">تغییرات اخیر ({{ recent_changes|length|fa_digits }})</h2></summary>
+      <div class="results">
+      <table>
+        <thead><tr><th>زمان</th><th>تغییر</th><th>قبلی</th><th>تازه</th><th>دانش‌آموز</th><th>توسط</th></tr></thead>
+        <tbody>
+        {% for change in recent_changes %}
+          <tr>
+            <td>{{ change.changed_at|jalali_datetime }}</td>
+            <td>{{ change.get_kind_display }}</td>
+            <td>{{ change.old_value }}</td>
+            <td>{{ change.new_value }}</td>
+            <td>{% if change.student %}{{ change.student.user.get_full_name }}{% else %}همه{% endif %}</td>
+            <td>{% if change.changed_by %}{{ change.changed_by.get_full_name|default:change.changed_by.username }}{% else %}{{ change.get_source_display }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
+  </fieldset>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {{ block.super }}
+  {% if can_reattach %}
+  {# Outside the change form: a form can't hold another one. POST only (D2). #}
+  <form method="post" action="{% url 'admin:online_classes_onlineevent_reattach' original.pk %}" class="online-reattach">
+    {% csrf_token %}
+    <p>این جلسه جدا از سری است؛ ویرایش سری آن را تغییر نمی‌دهد.
+      <button type="submit" class="button">برگرداندن به سری</button>
+      (عنوان، زمان، لینک و مخاطبان دوباره از سری گرفته می‌شود.)</p>
+  </form>
+  {% endif %}
 {% endblock %}

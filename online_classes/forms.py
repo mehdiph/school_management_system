@@ -6,18 +6,22 @@ decides, whatever the browser sent.
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django_jalali import forms as jforms
+from django_jalali.admin.widgets import AdminjDateWidget
 from django.db.models import Q
 from django.utils.html import format_html
 
 from core.moments import format_jalali_datetime, parse_jalali_datetime
 from core.services import access
+from core.templatetags.jalali_tags import fa_digits
 from school.models import Branch, Grade, SchoolClass
 from student.models.student_enrollment import StudentEnrollment
 from student.models.student_profile import StudentProfile
 
 from . import audience
 from .pickers import pickable_students
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
+from .models.series import WEEKDAYS, WEEKEND
 from .validators import clean_url, validate_https_url
 
 MOMENT_HELP = "به تاریخ شمسی و ساعت تهران، مثل ۱۴۰۵/۰۹/۱۲ ۱۰:۳۰."
@@ -71,6 +75,16 @@ class AudienceFormMixin:
                     Q(pk__in=pickable_students(request).values("pk")) | Q(pk__in=chosen.values("pk"))
                 ).select_related("user")
 
+        if "groups" in self.fields:
+            # Usable groups in the admin's branches, plus those already selected (they may be inactive since).
+            groups = StudentGroup.objects.usable()
+            if restricted:
+                groups = groups.filter(branch__in=allowed)
+            chosen = self.instance.groups.all() if self.instance.pk else StudentGroup.objects.none()
+            self.fields["groups"].queryset = (
+                StudentGroup.objects.filter(Q(pk__in=groups.values("pk")) | Q(pk__in=chosen.values("pk")))
+                .select_related("branch")
+            )
         if "branches" in self.fields:
             self.fields["branches"].queryset = branches.order_by("order", "name")
         if "grades" in self.fields:
@@ -92,9 +106,10 @@ class AudienceFormMixin:
         classes = cleaned.get("classes") or []
         students = cleaned.get("students") or []
         excluded = cleaned.get("excluded_students") or []
+        groups = cleaned.get("groups") or []
 
-        if whole and (branches or grades or classes or students):
-            self.add_error("is_whole_school", "«کل مدرسه» با شعبه، پایه، کلاس یا دانش‌آموز با هم انتخاب نمی‌شود.")
+        if whole and (branches or grades or classes or students or groups):
+            self.add_error("is_whole_school", "«کل مدرسه» با شعبه، پایه، کلاس، گروه یا دانش‌آموز با هم انتخاب نمی‌شود.")
         both = {s.pk for s in students} & {s.pk for s in excluded}
         if both:
             self.add_error("excluded_students", "یک دانش‌آموز نمی‌تواند هم انتخاب و هم مستثنا شده باشد.")
@@ -108,6 +123,7 @@ class AudienceFormMixin:
                 class_ids=[c.pk for c in classes],
                 student_ids=[s.pk for s in students],
                 excluded_ids=[s.pk for s in excluded],
+                group_ids=[g.pk for g in groups],
                 allowed=access.get_accessible_branch_ids(user, request=self.request),
             )
             for name, message in problems.items():
@@ -117,6 +133,15 @@ class AudienceFormMixin:
 class OnlineEventAdminForm(AudienceFormMixin, forms.ModelForm):
     start_at = MomentField(label="شروع", help_text=MOMENT_HELP)
     end_at = MomentField(label="پایان", help_text=MOMENT_HELP)
+    #: Listed only for admins with ``add_announcement``, on the change page (D12).
+    urgent_announcement = forms.BooleanField(
+        label="ساختن اطلاعیه‌ی فوری برای مخاطبان این رویداد",
+        required=False,
+    )
+    URGENT_HELP = (
+        "فقط اگر زمان، لینک یا وضعیت تغییر کند و رویداد در {hours} ساعت آینده شروع شود ساخته می‌شود؛ "
+        "اطلاعیه تا پایان رویداد نمایش داده می‌شود و هیچ لینک یا رمزی در آن نیست."
+    )
 
     class Meta:
         model = OnlineEvent
@@ -128,6 +153,51 @@ class OnlineEventAdminForm(AudienceFormMixin, forms.ModelForm):
         if "platform" in self.fields:
             current = self.instance.platform_id
             self.fields["platform"].queryset = OnlinePlatform.objects.filter(Q(is_active=True) | Q(pk=current))
+        if "urgent_announcement" in self.fields:
+            from .changes import urgent_hours
+
+            self.fields["urgent_announcement"].help_text = self.URGENT_HELP.format(hours=fa_digits(urgent_hours()))
+
+    def clean(self):
+        cleaned = super().clean()
+        self.clean_audience(cleaned)
+        return cleaned
+
+
+class OnlineSeriesAdminForm(AudienceFormMixin, forms.ModelForm):
+    """A weekly class: the event's details, weekdays and one time, a date range in one academic year (D2, D6)."""
+
+    weekdays = forms.TypedMultipleChoiceField(
+        label="روزهای هفته",
+        choices=WEEKDAYS,
+        coerce=int,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="پنج‌شنبه و جمعه هم مجاز است؛ تعطیلی‌های تقویم مدرسه در این دو روز اثری ندارد.",
+    )
+    start_time = forms.TimeField(label="ساعت شروع", widget=forms.TimeInput(format="%H:%M", attrs={"dir": "ltr", "size": 6}))
+    end_time = forms.TimeField(label="ساعت پایان", widget=forms.TimeInput(format="%H:%M", attrs={"dir": "ltr", "size": 6}))
+    start_date = jforms.jDateField(label="از تاریخ", widget=AdminjDateWidget)
+    end_date = jforms.jDateField(label="تا تاریخ", widget=AdminjDateWidget)
+
+    class Meta:
+        model = OnlineSeries
+        fields = "__all__"
+
+    def __init__(self, *args, request=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setup_audience(request)
+        if self.instance.pk and not self.is_bound:
+            self.initial["weekdays"] = sorted(self.instance.weekday_set)
+        if "platform" in self.fields:
+            current = self.instance.platform_id
+            self.fields["platform"].queryset = OnlinePlatform.objects.filter(Q(is_active=True) | Q(pk=current))
+
+    def clean_weekdays(self):
+        return "".join(str(day) for day in sorted(set(self.cleaned_data["weekdays"])))
+
+    @property
+    def includes_weekend(self):
+        return bool({int(day) for day in self.cleaned_data.get("weekdays", "")} & WEEKEND)
 
     def clean(self):
         cleaned = super().clean()
@@ -153,6 +223,58 @@ class AnnouncementAdminForm(AudienceFormMixin, forms.ModelForm):
         if cleaned.get("level") == Announcement.Level.URGENT:
             cleaned["is_dismissible"] = False
             self.instance.is_dismissible = False
+        return cleaned
+
+
+class StudentGroupAdminForm(forms.ModelForm):
+    """
+    A group's branch must be one of the admin's (D7); members are picked with
+    the scoped autocomplete, and a member added now must be currently enrolled
+    in the group's branch. Members already in the group stay valid if they have
+    moved since; the member list shows them as «خارج از شعبه‌ی گروه».
+    """
+
+    class Meta:
+        model = StudentGroup
+        fields = ["name", "branch", "academic_year", "description", "is_active", "members"]
+
+    def __init__(self, *args, request=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.request = request
+        user = request.user if request else None
+        self.restricted = user is not None and not user.is_superuser
+        branches = Branch.objects.filter(is_active=True)
+        if self.restricted:
+            branches = branches.filter(pk__in=access.get_accessible_branch_ids(user, request=request))
+        current = self.instance.branch_id
+        if "branch" in self.fields:
+            self.fields["branch"].queryset = Branch.objects.filter(Q(pk__in=branches.values("pk")) | Q(pk=current)).order_by("order", "name")
+        if "academic_year" in self.fields and not self.instance.pk:
+            from school.models import AcademicYear
+
+            self.fields["academic_year"].initial = AcademicYear.objects.filter(is_current=True).order_by("-start_date").first()
+        if "members" in self.fields:
+            chosen = self.instance.members.all() if self.instance.pk else StudentProfile.objects.none()
+            self.fields["members"].queryset = StudentProfile.objects.filter(
+                Q(pk__in=pickable_students(request).values("pk")) | Q(pk__in=chosen.values("pk"))
+            ).select_related("user")
+
+    def clean(self):
+        cleaned = super().clean()
+        branch = cleaned.get("branch")
+        members = cleaned.get("members")
+        if branch is None or members is None:
+            return cleaned
+        before = set(self.instance.members.values_list("pk", flat=True)) if self.instance.pk else set()
+        added = {student.pk for student in members} - before
+        if added:
+            inside = set(
+                StudentEnrollment.objects.current()
+                .filter(student__in=added, school_class__branch=branch)
+                .values_list("student_id", flat=True)
+            )
+            if added - inside:
+                self.add_error("members", "عضو تازه باید دانش‌آموز فعلی همین شعبه باشد.")
         return cleaned
 
 
@@ -196,7 +318,7 @@ class OnlineEventAccessForm(forms.ModelForm):
         widget=forms.PasswordInput(render_value=False, attrs={"dir": "ltr", "autocomplete": "off", "size": 14}),
     )
 
-    #: Set by the admin: the logged-in request, and the event of a new row.
+    #: Set by the admin: the logged-in request, and the owner (event or series) of a new row.
     request = None
     parent_event = None
     #: Set by the access row's add page: the student must be in the event's audience.
@@ -226,9 +348,11 @@ class OnlineEventAccessForm(forms.ModelForm):
                 self.fields[name].widget.attrs["placeholder"] = "ثبت شده"
 
     def _event(self):
+        """The row's owner: an event, or a weekly series (Phase 2, D3)."""
+
         if self.parent_event is not None:
             return self.parent_event
-        return self.instance.event if self.instance.event_id else None
+        return self.instance.owner if self.instance.owner_id else None
 
     def clean_student(self):
         student = self.cleaned_data["student"]
@@ -242,7 +366,7 @@ class OnlineEventAccessForm(forms.ModelForm):
         if self.require_audience and event is not None and not self.instance.pk:
             if not audience.reached_enrollments(event).filter(student=student).exists():
                 raise ValidationError("این دانش‌آموز جزو مخاطبان این رویداد نیست.")
-            if OnlineEventAccess.objects.filter(event=event, student=student).exists():
+            if OnlineEventAccess.objects.of(event).filter(student=student).exists():
                 raise ValidationError("برای این دانش‌آموز در این رویداد ردیف ثبت شده است.")
         return student
 
@@ -256,13 +380,21 @@ class OnlineEventAccessForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if self.parent_event is not None and not self.instance.event_id:
-            self.instance.event = self.parent_event  # the add page: the event isn't a form field
+        if self.parent_event is not None and not self.instance.owner_id:
+            self.instance.set_owner(self.parent_event)  # the add page: the owner isn't a form field
         has_input = any(cleaned.get(name) for name in ("url", "username", "password", "access_code"))
         has_stored = any((self.instance.url_encrypted, self.instance.password_encrypted, self.instance.access_code_encrypted))
         if not has_input and not has_stored:
             raise ValidationError("لینک، نام کاربری، رمز یا کد لازم است؛ فقط «توضیح» کافی نیست.")
         return cleaned
+
+    @property
+    def changes_way_in(self):
+        """A new row, or a new link, password, code or username: the student should notice (D9). Ask before saving."""
+
+        if not self.instance.pk or "username" in self.changed_data:
+            return True
+        return any(self.cleaned_data.get(name) for name in ("url", "password", "access_code"))
 
     def save(self, commit=True):
         self.instance.set_secrets(
