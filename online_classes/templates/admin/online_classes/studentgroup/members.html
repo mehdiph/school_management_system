@@ -1,0 +1,76 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls static jalali_tags %}
+{% comment %}
+  A group's members (D8): search and pages as plain GET links and forms, so it works
+  without JS. A member whose current class is in another branch is marked.
+{% endcomment %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'admin/css/changelists.css' %}">
+  <link rel="stylesheet" href="{% static 'online_classes/admin/audience.css' %}">
+{% endblock %}
+
+{% block bodyclass %}{{ block.super }} change-list{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">خانه</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{{ change_url }}">{{ group.name }}</a>
+  &rsaquo; اعضا
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main" class="online-audience-list">
+  <p class="online-audience__summary">{{ group.members_count|fa_digits }} عضو · شعبه‌ی {{ group.branch.name }}</p>
+
+  <form method="get" class="online-audience__filters" role="search">
+    <label>جستجو
+      <input type="search" name="q" value="{{ query }}" placeholder="نام، کد دانش‌آموزی یا کد ملی" dir="auto">
+    </label>
+    <input type="submit" value="نمایش">
+    {% if query %}<a href="?" class="online-audience__reset">پاک کردن جستجو</a>{% endif %}
+  </form>
+
+  <p class="paginator">{{ page.paginator.count|fa_digits }} نتیجه{% if page.paginator.num_pages > 1 %}؛ صفحه‌ی {{ page.number|fa_digits }} از {{ page.paginator.num_pages|fa_digits }}{% endif %}</p>
+
+  {% if page.object_list %}
+  <div class="results">
+    <table id="result_list">
+      <thead>
+        <tr>
+          <th scope="col">دانش‌آموز</th>
+          <th scope="col">کد دانش‌آموزی</th>
+          <th scope="col">کلاس فعلی</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for student in page.object_list %}
+        <tr>
+          <td>{{ student.user.get_full_name }}</td>
+          <td dir="ltr">{{ student.student_code }}</td>
+          <td>
+            {% if not student.class_label %}<strong>بدون ثبت‌نام جاری</strong>
+            {% else %}{{ student.class_label }}{% if student.branch_id_now != group.branch_id %} · <strong>خارج از شعبه‌ی گروه</strong>{% endif %}{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p>عضوی پیدا نشد.</p>
+  {% endif %}
+
+  {% if previous_url or next_url %}
+  <nav class="paginator online-audience__pages" aria-label="صفحه‌ها">
+    {% if previous_url %}<a href="{{ previous_url }}">صفحه‌ی قبل</a>{% endif %}
+    {% if next_url %}<a href="{{ next_url }}">صفحه‌ی بعد</a>{% endif %}
+  </nav>
+  {% endif %}
+
+  <p><a href="{{ change_url }}">بازگشت به گروه</a></p>
+</div>
+{% endblock %}

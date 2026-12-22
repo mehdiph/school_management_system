@@ -5,6 +5,7 @@ audience fields.
     shown = whole school
             OR the student is listed
             OR the student's class is listed
+            OR the student is a member of a listed group (active, current year)
             OR (a branch or grade is selected
                 AND the student's branch matches, if any branches are selected
                 AND the student's grade matches, if any grades are selected)
@@ -13,7 +14,7 @@ audience fields.
 Nothing selected means nobody. Both directions (``visible_to``, one student's
 items; ``reached_enrollments``, one item's students) start from the student's
 current enrolment, so a class change takes effect on the next page load, and a
-test holds them to the same answer. A custom group (Phase 2) is one more
+test holds them to the same answer. A custom group (Phase 2, D7) is one more
 many-to-many on ``AudienceTargets`` and one more term here.
 """
 
@@ -24,7 +25,19 @@ from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from school.models import SchoolClass
 from student.models.student_enrollment import StudentEnrollment
 
-ALL_TARGET_FIELDS = ("branches", "grades", "classes", "students", "excluded_students")
+ALL_TARGET_FIELDS = ("branches", "grades", "classes", "students", "groups", "excluded_students")
+#: The targets that add students; ``excluded_students`` only removes them.
+POSITIVE_TARGET_FIELDS = ALL_TARGET_FIELDS[:-1]
+
+
+def _usable_group_members():
+    """Membership rows of groups an audience may count: active, of the current year (D7)."""
+
+    from .models import StudentGroup  # models import this module
+
+    return StudentGroup.members.through.objects.filter(
+        studentgroup__is_active=True, studentgroup__academic_year__is_current=True
+    )
 
 
 def _rows(model, field, **lookups):
@@ -55,10 +68,16 @@ def visible_to(queryset, enrollment):
     in_branch = _exists(model, "branches", branch_id=school_class.branch_id)
     in_grade = _exists(model, "grades", grade_id=school_class.grade_id)
 
+    in_group = _exists(
+        model, "groups",
+        studentgroup__in=_usable_group_members().filter(studentprofile_id=enrollment.student_id).values("studentgroup_id"),
+    )
+
     return queryset.filter(
         Q(is_whole_school=True)
         | Q(_exists(model, "students", studentprofile_id=enrollment.student_id))
         | Q(_exists(model, "classes", schoolclass_id=school_class.pk))
+        | Q(in_group)
         | (Q(in_branch) & (~Q(any_grade) | Q(in_grade)))
         | (~Q(any_branch) & Q(in_grade))
     ).filter(~_exists(model, "excluded_students", studentprofile_id=enrollment.student_id))
@@ -96,9 +115,13 @@ def reached_enrollments(item):
             & (~Q(any_branch) | Q(school_class__branch__in=_target_ids(item, "branches")))
             & (~Q(any_grade) | Q(school_class__grade__in=_target_ids(item, "grades")))
         )
+        in_groups = _usable_group_members().filter(
+            studentgroup__in=_target_ids(item, "groups")
+        ).values("studentprofile_id")
         enrollments = enrollments.filter(
             Q(student__in=_target_ids(item, "students"))
             | Q(school_class__in=_target_ids(item, "classes"))
+            | Q(student__in=in_groups)
             | by_group
         )
 
@@ -224,7 +247,7 @@ def students(item, branch_ids=None, event=None):
 def has_targets(item):
     """False when nothing is selected, which means nobody sees it."""
 
-    return item.is_whole_school or any(getattr(item, field).exists() for field in ALL_TARGET_FIELDS[:4])
+    return item.is_whole_school or any(getattr(item, field).exists() for field in POSITIVE_TARGET_FIELDS)
 
 
 # ----------------------------------------------------------------------
@@ -247,6 +270,7 @@ def touching_branches(queryset, branch_ids):
         | Q(_exists(model, "classes", schoolclass__branch__in=branch_ids))
         | (Q(_exists(model, "grades")) & ~Q(_exists(model, "branches")))
         | Q(_exists(model, "students", studentprofile__enrollments__school_class__branch__in=branch_ids))
+        | Q(_exists(model, "groups", studentgroup__branch__in=branch_ids))
     )
 
 
@@ -260,32 +284,36 @@ def touching_grade(queryset, grade_id):
         | Q(_exists(model, "classes", schoolclass__grade_id=grade_id))
         | (Q(_exists(model, "branches")) & ~Q(_exists(model, "grades")))
         | Q(_exists(model, "students", studentprofile__enrollments__school_class__grade_id=grade_id))
+        | Q(_exists(model, "groups", studentgroup__members__enrollments__school_class__grade_id=grade_id))
     )
 
 
 def wholly_within(queryset, branch_ids):
     """
-    Items a branch-scoped admin may change: every target inside these branches.
-    Never a whole-school item, a grade with no branch (that is every branch),
-    or an item with no target at all. ``targets_problems`` is the same rule
+    Items a branch-scoped admin may change: every target inside these branches
+    (a group counts by its own branch). Never a whole-school item, a grade with
+    no branch (that is every branch), or an item with no target at all. ``targets_problems`` is the same rule
     for a form's unsaved values.
     """
 
     model = queryset.model
     return queryset.filter(
-        Q(_exists(model, "branches")) | Q(_exists(model, "classes")) | Q(_exists(model, "students")),
+        Q(_exists(model, "branches")) | Q(_exists(model, "classes")) | Q(_exists(model, "students"))
+        | Q(_exists(model, "groups")),
         is_whole_school=False,
     ).filter(
         Q(_exists(model, "branches")) | ~Q(_exists(model, "grades")),
     ).filter(
         ~Exists(_rows(model, "branches").exclude(branch__in=branch_ids)),
         ~Exists(_rows(model, "classes").exclude(schoolclass__branch__in=branch_ids)),
+        ~Exists(_rows(model, "groups").exclude(studentgroup__branch__in=branch_ids)),
         ~Exists(_rows(model, "students").filter(~Exists(_student_in_branches(branch_ids)))),
         ~Exists(_rows(model, "excluded_students").filter(~Exists(_student_in_branches(branch_ids)))),
     )
 
 
-def targets_problems(*, is_whole_school, branch_ids, grade_ids, class_ids, student_ids, excluded_ids, allowed):
+def targets_problems(*, is_whole_school, branch_ids, grade_ids, class_ids, student_ids, excluded_ids, allowed,
+                     group_ids=()):
     """
     ``{field: message}``: what a branch-scoped admin may not select. The same
     rule as ``wholly_within``, for values that aren't saved yet.
@@ -302,6 +330,11 @@ def targets_problems(*, is_whole_school, branch_ids, grade_ids, class_ids, stude
         problems["branches"] = "پایه به‌تنهایی یعنی همه‌ی شعبه‌ها؛ شعبه را هم انتخاب کنید."
     if class_ids and SchoolClass.objects.filter(pk__in=class_ids).exclude(branch__in=allowed).exists():
         problems["classes"] = "به همه‌ی این کلاس‌ها دسترسی ندارید."
+    if group_ids:
+        from .models import StudentGroup
+
+        if StudentGroup.objects.filter(pk__in=group_ids).exclude(branch__in=allowed).exists():
+            problems["groups"] = "به همه‌ی این گروه‌ها دسترسی ندارید."
 
     def outside(ids):
         inside = StudentEnrollment.objects.current().filter(
@@ -313,6 +346,6 @@ def targets_problems(*, is_whole_school, branch_ids, grade_ids, class_ids, stude
         problems["students"] = "برخی از این دانش‌آموزان در شعبه‌های شما نیستند."
     if outside(excluded_ids):
         problems["excluded_students"] = "برخی از این دانش‌آموزان در شعبه‌های شما نیستند."
-    if not (is_whole_school or branch_ids or grade_ids or class_ids or student_ids):
-        problems.setdefault("branches", "حداقل یک شعبه، کلاس یا دانش‌آموز از شعبه‌های خودتان انتخاب کنید.")
+    if not (is_whole_school or branch_ids or grade_ids or class_ids or student_ids or group_ids):
+        problems.setdefault("branches", "حداقل یک شعبه، کلاس، گروه یا دانش‌آموز از شعبه‌های خودتان انتخاب کنید.")
     return problems

@@ -368,3 +368,18 @@ director page. The detailed outline is written into this plan after Part A is me
   migrations (`online_classes` 0003…) are the only pending ones at its deploy. The notes cover the backup,
   migrations, `collectstatic`, permissions to grant by hand (`view_open_report`), and briefing admins and families on
   «جدید» and «متوجه شدم».
+
+## 5. Progress (Part A, on `feature/online-phase2-a`)
+
+Updated with each commit. "Done" means code, migration and passing tests.
+
+| Step | State | Commit |
+|---|---|---|
+| §2 Groups: model, `groups` target and term in `audience.py`, branch rules, scoped pickers, group admin and member list (migration 0003) | done | groups commit |
+| §1 Series: model, occurrences, generation on save, `sync_online_series` | to do | |
+| §1 Series-level access rows (owner field, import, list page, add page, reveal, re-encryption) | to do | |
+| §1 Closures through `closures_synced` (by type, `cancel_on_unplanned`, partial warning) | to do | |
+| §3 Change log, «جدید» / «تغییر کرد», sidebar badge, urgent banner offer | to do | |
+| §4 Join view, opens, open report and Excel | to do | |
+| §5 Acknowledgements and their report | to do | |
+| Docs, report, full PostgreSQL and SQLite runs, browser check | to do | |

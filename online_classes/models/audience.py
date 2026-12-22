@@ -15,6 +15,13 @@ class AudienceTargets(models.Model):
     students = models.ManyToManyField(
         "student.StudentProfile", blank=True, related_name="+", verbose_name="دانش‌آموزان"
     )
+    groups = models.ManyToManyField(
+        "online_classes.StudentGroup",
+        blank=True,
+        related_name="+",
+        limit_choices_to={"is_active": True, "academic_year__is_current": True},
+        verbose_name="گروه‌ها",
+    )
     excluded_students = models.ManyToManyField(
         "student.StudentProfile", blank=True, related_name="+", verbose_name="دانش‌آموزان مستثنا"
     )

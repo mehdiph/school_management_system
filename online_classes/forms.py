@@ -17,7 +17,7 @@ from student.models.student_profile import StudentProfile
 
 from . import audience
 from .pickers import pickable_students
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, StudentGroup
 from .validators import clean_url, validate_https_url
 
 MOMENT_HELP = "به تاریخ شمسی و ساعت تهران، مثل ۱۴۰۵/۰۹/۱۲ ۱۰:۳۰."
@@ -71,6 +71,16 @@ class AudienceFormMixin:
                     Q(pk__in=pickable_students(request).values("pk")) | Q(pk__in=chosen.values("pk"))
                 ).select_related("user")
 
+        if "groups" in self.fields:
+            # Usable groups in the admin's branches, plus those already selected (they may be inactive since).
+            groups = StudentGroup.objects.usable()
+            if restricted:
+                groups = groups.filter(branch__in=allowed)
+            chosen = self.instance.groups.all() if self.instance.pk else StudentGroup.objects.none()
+            self.fields["groups"].queryset = (
+                StudentGroup.objects.filter(Q(pk__in=groups.values("pk")) | Q(pk__in=chosen.values("pk")))
+                .select_related("branch")
+            )
         if "branches" in self.fields:
             self.fields["branches"].queryset = branches.order_by("order", "name")
         if "grades" in self.fields:
@@ -92,9 +102,10 @@ class AudienceFormMixin:
         classes = cleaned.get("classes") or []
         students = cleaned.get("students") or []
         excluded = cleaned.get("excluded_students") or []
+        groups = cleaned.get("groups") or []
 
-        if whole and (branches or grades or classes or students):
-            self.add_error("is_whole_school", "«کل مدرسه» با شعبه، پایه، کلاس یا دانش‌آموز با هم انتخاب نمی‌شود.")
+        if whole and (branches or grades or classes or students or groups):
+            self.add_error("is_whole_school", "«کل مدرسه» با شعبه، پایه، کلاس، گروه یا دانش‌آموز با هم انتخاب نمی‌شود.")
         both = {s.pk for s in students} & {s.pk for s in excluded}
         if both:
             self.add_error("excluded_students", "یک دانش‌آموز نمی‌تواند هم انتخاب و هم مستثنا شده باشد.")
@@ -108,6 +119,7 @@ class AudienceFormMixin:
                 class_ids=[c.pk for c in classes],
                 student_ids=[s.pk for s in students],
                 excluded_ids=[s.pk for s in excluded],
+                group_ids=[g.pk for g in groups],
                 allowed=access.get_accessible_branch_ids(user, request=self.request),
             )
             for name, message in problems.items():
@@ -153,6 +165,58 @@ class AnnouncementAdminForm(AudienceFormMixin, forms.ModelForm):
         if cleaned.get("level") == Announcement.Level.URGENT:
             cleaned["is_dismissible"] = False
             self.instance.is_dismissible = False
+        return cleaned
+
+
+class StudentGroupAdminForm(forms.ModelForm):
+    """
+    A group's branch must be one of the admin's (D7); members are picked with
+    the scoped autocomplete, and a member added now must be currently enrolled
+    in the group's branch. Members already in the group stay valid if they have
+    moved since; the member list shows them as «خارج از شعبه‌ی گروه».
+    """
+
+    class Meta:
+        model = StudentGroup
+        fields = ["name", "branch", "academic_year", "description", "is_active", "members"]
+
+    def __init__(self, *args, request=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.request = request
+        user = request.user if request else None
+        self.restricted = user is not None and not user.is_superuser
+        branches = Branch.objects.filter(is_active=True)
+        if self.restricted:
+            branches = branches.filter(pk__in=access.get_accessible_branch_ids(user, request=request))
+        current = self.instance.branch_id
+        if "branch" in self.fields:
+            self.fields["branch"].queryset = Branch.objects.filter(Q(pk__in=branches.values("pk")) | Q(pk=current)).order_by("order", "name")
+        if "academic_year" in self.fields and not self.instance.pk:
+            from school.models import AcademicYear
+
+            self.fields["academic_year"].initial = AcademicYear.objects.filter(is_current=True).order_by("-start_date").first()
+        if "members" in self.fields:
+            chosen = self.instance.members.all() if self.instance.pk else StudentProfile.objects.none()
+            self.fields["members"].queryset = StudentProfile.objects.filter(
+                Q(pk__in=pickable_students(request).values("pk")) | Q(pk__in=chosen.values("pk"))
+            ).select_related("user")
+
+    def clean(self):
+        cleaned = super().clean()
+        branch = cleaned.get("branch")
+        members = cleaned.get("members")
+        if branch is None or members is None:
+            return cleaned
+        before = set(self.instance.members.values_list("pk", flat=True)) if self.instance.pk else set()
+        added = {student.pk for student in members} - before
+        if added:
+            inside = set(
+                StudentEnrollment.objects.current()
+                .filter(student__in=added, school_class__branch=branch)
+                .values_list("student_id", flat=True)
+            )
+            if added - inside:
+                self.add_error("members", "عضو تازه باید دانش‌آموز فعلی همین شعبه باشد.")
         return cleaned
 
 

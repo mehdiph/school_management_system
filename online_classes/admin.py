@@ -16,7 +16,8 @@ from django.contrib import admin, messages
 from django.contrib.admin import helpers
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import CharField, Count, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Concat
 from django.forms import BaseInlineFormSet, CheckboxSelectMultiple
 from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -31,13 +32,16 @@ from core.services import access
 from core.spreadsheet import FileRejected, normalize
 from core.templatetags.jalali_tags import fa_digits, jalali_datetime
 from school.models import Branch, Grade
+from student.models.student_enrollment import StudentEnrollment
 from student.models.student_profile import StudentProfile
 
 from . import audience, crypto, importer, services
 from .pickers import URL_NAME as STUDENT_AUTOCOMPLETE, StudentAutocompleteView, StudentPicker, StudentsPicker
-from .forms import AccessImportForm, AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm
+from .forms import (
+    AccessImportForm, AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm, StudentGroupAdminForm,
+)
 from .import_template import build_template
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, StudentGroup
 
 IMPORT_SESSION_KEY = "online_classes_access_import"
 MASK = importer.MASK
@@ -173,6 +177,8 @@ class AudienceAdminMixin(StampsMixin):
     are server-side autocomplete pickers, never one checkbox per student: a
     ``formfield_overrides`` for every ManyToManyField used to give them
     checkboxes too, since Django only applies autocomplete when no widget is set.
+    Groups use Django's own autocomplete (``autocomplete_fields``), scoped by
+    ``StudentGroupAdmin.get_queryset`` and the field's ``limit_choices_to`` (D8).
     """
 
     STUDENT_FIELDS = ("students", "excluded_students")
@@ -202,7 +208,7 @@ class AudienceAdminMixin(StampsMixin):
             # The form narrows the queryset to who this admin may pick (setup_audience).
             kwargs["widget"] = StudentsPicker(db_field, self.admin_site)
             kwargs["queryset"] = StudentProfile.objects.select_related("user")
-        else:
+        elif db_field.name not in self.get_autocomplete_fields(request):
             kwargs.setdefault("widget", CheckboxSelectMultiple)
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
@@ -366,12 +372,19 @@ class AudienceAdminMixin(StampsMixin):
             parts.append("پایه: " + "، ".join(grade.name for grade in obj.grades.all()))
         if obj.classes.all():
             parts.append(f"{fa_digits(len(obj.classes.all()))} کلاس")
+        if obj.groups.all():
+            parts.append("گروه: " + "، ".join(group.name for group in obj.groups.all()))
         if obj.students.all():
             parts.append(f"{fa_digits(len(obj.students.all()))} دانش‌آموز")
         return " · ".join(parts) or "هیچ‌کس"
 
 
-AUDIENCE_PREFETCH = ("branches", "grades", "classes", "students")
+AUDIENCE_PREFETCH = ("branches", "grades", "classes", "students", "groups")
+AUDIENCE_FIELDS = ("is_whole_school", "branches", "grades", "classes", "groups", "students", "excluded_students")
+AUDIENCE_HELP = (
+    "شعبه و پایه با هم یعنی همان پایه در همان شعبه. کلاس‌ها، گروه‌ها و دانش‌آموزان به آن اضافه می‌شوند. "
+    "دانش‌آموز مستثنا در هر حال نمی‌بیند."
+)
 
 
 # ----------------------------------------------------------------------
@@ -388,6 +401,135 @@ class OnlinePlatformAdmin(StampsMixin, admin.ModelAdmin):
     @admin.display(description="دامنه‌های مجاز")
     def domains_summary(self, obj):
         return "، ".join(obj.domains) or "همه"
+
+
+# ----------------------------------------------------------------------
+# Student groups (D7, D8)
+# ----------------------------------------------------------------------
+
+@admin.register(StudentGroup)
+class StudentGroupAdmin(admin.ModelAdmin):
+    """
+    A superuser sees every group; a branch-scoped admin sees and changes the
+    groups of their branches. Groups are deactivated, never deleted, so an event
+    that targeted one keeps its record. Members are a scoped autocomplete, and the
+    page shows a count with a link to the paginated member list, never one line
+    per member.
+    """
+
+    form = StudentGroupAdminForm
+    change_form_template = "admin/online_classes/studentgroup/change_form.html"
+    list_display = ("name", "branch", "academic_year", "member_count", "is_active")
+    list_filter = ("is_active", "branch", "academic_year")
+    list_select_related = ("branch", "academic_year")
+    search_fields = ("name",)
+    fields = ("name", "branch", "academic_year", "description", "is_active", "members")
+
+    def allowed_branches(self, request):
+        return access.get_accessible_branch_ids(request.user, request=request)
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request).select_related("branch", "academic_year").annotate(
+            members_count=Count("members", distinct=True)
+        )
+        if request.user.is_superuser:
+            return queryset
+        return queryset.filter(branch__in=self.allowed_branches(request))
+
+    def get_search_results(self, request, queryset, search_term):
+        # The autocomplete of the audience fields: label with the branch, no query per result.
+        return super().get_search_results(request, queryset.select_related("branch"), search_term)
+
+    def has_change_permission(self, request, obj=None):
+        allowed = obj is None or request.user.is_superuser or obj.branch_id in set(self.allowed_branches(request))
+        return super().has_change_permission(request, obj) and allowed
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "members":
+            kwargs["widget"] = StudentsPicker(db_field, self.admin_site)
+            kwargs["queryset"] = StudentProfile.objects.select_related("user")
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+
+        class RequestForm(form):
+            def __init__(self, *args, **inner):
+                inner["request"] = request
+                super().__init__(*args, **inner)
+
+        return RequestForm
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+    @admin.display(description="اعضا", ordering="members_count")
+    def member_count(self, obj):
+        return fa_digits(obj.members_count)
+
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if obj is not None and obj.pk:
+            context["members_count"] = obj.members_count
+            context["members_url"] = reverse("admin:online_classes_studentgroup_members", args=[obj.pk])
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    def get_urls(self):
+        return [
+            path(
+                "<int:pk>/members/",
+                self.admin_site.admin_view(never_cache(self.members_view)),
+                name="online_classes_studentgroup_members",
+            ),
+        ] + super().get_urls()
+
+    def members_view(self, request, pk):
+        """The group's members, 100 a page, searchable; same permission and scope as the group page."""
+
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        group = get_object_or_404(self.get_queryset(request), pk=pk)
+
+        current = StudentEnrollment.objects.current().filter(student=OuterRef("pk"))
+        members = (
+            group.members.select_related("user")
+            .annotate(
+                class_label=Subquery(current.annotate(label=Concat(
+                    "school_class__grade__name", Value(" "), "school_class__section", Value(" · "),
+                    "school_class__branch__name", output_field=CharField(),
+                )).values("label")[:1]),
+                branch_id_now=Subquery(current.values("school_class__branch_id")[:1]),
+            )
+            .order_by("user__last_name", "user__first_name", "pk")
+        )
+        query = normalize(request.GET.get("q", ""))
+        for bit in query.split():
+            members = members.filter(
+                Q(user__first_name__icontains=bit)
+                | Q(user__last_name__icontains=bit)
+                | Q(student_code__icontains=bit)
+                | Q(user__national_code__icontains=bit)
+            )
+        page = Paginator(members, STUDENTS_PER_PAGE).get_page(request.GET.get("p"))
+
+        def page_url(number):
+            return "?" + urlencode({**({"q": query} if query else {}), "p": number})
+
+        return render(request, "admin/online_classes/studentgroup/members.html", {
+            **self.admin_site.each_context(request),
+            "opts": self.opts,
+            "title": f"اعضای گروه: {group.name}",
+            "group": group,
+            "page": page,
+            "query": query,
+            "previous_url": page_url(page.previous_page_number()) if page.has_previous() else "",
+            "next_url": page_url(page.next_page_number()) if page.has_next() else "",
+            "change_url": reverse("admin:online_classes_studentgroup_change", args=[group.pk]),
+        })
 
 
 # ----------------------------------------------------------------------
@@ -654,7 +796,7 @@ class OnlineEventAdmin(AudienceAdminMixin, admin.ModelAdmin):
     list_select_related = ("platform",)
     search_fields = ("title", "description")
     ordering = ("-start_at", "-pk")
-    autocomplete_fields = ("students", "excluded_students", "subject", "class_subject")
+    autocomplete_fields = ("students", "excluded_students", "groups", "subject", "class_subject")
     readonly_fields = ("created_by", "created_jalali", "updated_by", "updated_jalali")
     actions = ("duplicate_selected", "clear_access_selected")
 
@@ -675,9 +817,8 @@ class OnlineEventAdmin(AudienceAdminMixin, admin.ModelAdmin):
             "description": "ردیف‌های «جدا برای هر دانش‌آموز» پس از ذخیره‌ی رویداد، پایین همین صفحه و با «ورود از اکسل» ثبت می‌شوند.",
         }),
         ("مخاطبان (هیچ انتخابی یعنی هیچ‌کس)", {
-            "fields": ("is_whole_school", "branches", "grades", "classes", "students", "excluded_students"),
-            "description": "شعبه و پایه با هم یعنی همان پایه در همان شعبه. کلاس‌ها و دانش‌آموزان به آن اضافه می‌شوند. "
-                           "دانش‌آموز مستثنا در هر حال نمی‌بیند.",
+            "fields": AUDIENCE_FIELDS,
+            "description": AUDIENCE_HELP,
         }),
         ("ثبت", {"fields": ("created_by", "created_jalali", "updated_by", "updated_jalali")}),
     )
@@ -905,7 +1046,7 @@ class AnnouncementAdmin(AudienceAdminMixin, admin.ModelAdmin):
     list_filter = (AnnouncementActiveFilter, "level", BranchFilter, GradeFilter, "is_active")
     search_fields = ("title", "body")
     ordering = ("-visible_from", "-pk")
-    autocomplete_fields = ("students", "excluded_students", "event")
+    autocomplete_fields = ("students", "excluded_students", "groups", "event")
     readonly_fields = ("created_by", "created_jalali", "updated_by", "updated_jalali")
     fieldsets = (
         ("اطلاعیه", {
@@ -915,9 +1056,8 @@ class AnnouncementAdmin(AudienceAdminMixin, admin.ModelAdmin):
             "fields": (("visible_from", "visible_until"), "priority", "is_pinned", "is_dismissible", "is_active"),
         }),
         ("مخاطبان (هیچ انتخابی یعنی هیچ‌کس)", {
-            "fields": ("is_whole_school", "branches", "grades", "classes", "students", "excluded_students"),
-            "description": "شعبه و پایه با هم یعنی همان پایه در همان شعبه. کلاس‌ها و دانش‌آموزان به آن اضافه می‌شوند. "
-                           "دانش‌آموز مستثنا در هر حال نمی‌بیند.",
+            "fields": AUDIENCE_FIELDS,
+            "description": AUDIENCE_HELP,
         }),
         ("ثبت", {"fields": ("created_by", "created_jalali", "updated_by", "updated_jalali")}),
     )

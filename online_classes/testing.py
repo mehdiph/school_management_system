@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.testing import make_academic_year, make_branch, make_enrollment, make_grade, make_school_class, make_student
 
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, StudentGroup
 
 #: Tuesday 12 Aban 1405, 10:00 in Tehran. Tests mock the clock to this.
 NOW = timezone.make_aware(timezone.datetime(2026, 11, 3, 10, 0))
@@ -48,6 +48,13 @@ def make_announcement(targets=None, **fields):
 def set_targets(item, targets):
     for name, values in (targets or {}).items():
         getattr(item, name).set(values)
+
+
+def make_group(branch, year, members=(), **fields):
+    fields.setdefault("name", f"گروه {StudentGroup.objects.count() + 1}")
+    group = StudentGroup.objects.create(branch=branch, academic_year=year, **fields)
+    group.members.set(members)
+    return group
 
 
 def make_access(event, student, *, url="", password="", access_code="", **fields):
