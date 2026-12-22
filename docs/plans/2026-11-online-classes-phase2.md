@@ -147,7 +147,8 @@ implementation, the option most consistent with the existing code:
 5. **New personal rows count as «اطلاعات ورود».** A row appearing is what the family needs to notice; a note-only
    edit is not a change.
 6. **The badge** counts today's and upcoming events (`current_or_coming`), including a postponed one, and ignores ended
-   ones, the same set the marks appear on.
+   ones, the same set the marks appear on. *Changed on 2026-12-23 after the merge: only live events, those starting
+   within `ONLINE_BADGE_DAYS` (7) and postponed ones (branch `fix/online-phase2-followups`).*
 7. **The join view's order of reasons:** cancelled, postponed, ended, info only, personal without a row, unreadable
    row, then "not open yet". A personal row with no link anywhere gets «این برنامه لینک ورود ندارد.».
 8. **The urgent offer** also needs the event not to have ended; its banner runs at least one minute.
@@ -227,7 +228,7 @@ in each panel's existing style. The server logged no errors.
 
 **Merge:** done on 2026-12-23 at the user's request, after they reported the PostgreSQL tests finished. The last run
 recorded here (§7) had one failure, the blog sitemap test, which fails on `main` too between 00:00 and 03:30 Tehran.
-Fixing that test is still open.
+That test is fixed on `fix/online-phase2-followups`.
 
 **At deploy** (everything on `main` up to `f870e93` is already on the server, so only these are pending):
 

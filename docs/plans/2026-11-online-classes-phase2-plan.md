@@ -175,8 +175,10 @@ Findings from reading:
     parent who taps through still sees what changed.
   - **Queries:** the flags are subqueries in the existing events query, adding none. The write adds one, and only
     when needed.
-- **D11, the sidebar badge.** «کلاس‌های آنلاین» shows a count of today's and upcoming events, not ended, that are new
-  or changed for the student.
+- **D11, the sidebar badge.** «کلاس‌های آنلاین» shows a count of the events that are new or changed for the student and
+  are live, start within the next `ONLINE_BADGE_DAYS` (**7**) days, or are postponed.
+  - **Changed 2026-12-23, after Part A was merged:** it counted every upcoming event, so a new weekly series added all
+    its occurrences to the badge at once.
   - **How it's computed:** a lazy context value (`SimpleLazyObject`, like `blog_can_write`), read only in the
     student branch of the sidebar.
   - **Cost:** two queries (the current enrolment, then one count) on student pages that render the sidebar, and
