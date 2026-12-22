@@ -3,8 +3,9 @@ from django.utils.functional import SimpleLazyObject
 
 def unseen(request):
     """
-    ``online_unseen``: today's and upcoming online events, not ended, that are
-    new or changed for the logged-in student (Phase 2, D11). Lazy, like
+    ``online_unseen``: online events that are live, start soon or are
+    postponed, and are new or changed for the logged-in student (Phase 2, D11;
+    ``selectors.unseen_count``). Lazy, like
     ``blog_can_write``: its two queries (the current enrolment, then the
     events) run only on a page whose template reads it, the student sidebar.
     """
