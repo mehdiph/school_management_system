@@ -21,6 +21,8 @@
   </div>
   {% endif %}
 
+  {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+
   <div class="director-branch">
     <label for="{{ form.branch.id_for_label }}">شعبه</label>
     {{ form.branch }}

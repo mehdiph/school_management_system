@@ -1,0 +1,40 @@
+{% extends "director/_layout.html" %}
+{% load static jalali_tags %}
+{# Counts by class only: no student's name, no link into the class (ADR-029). #}
+
+{% block heading_title %}{{ item.title|default:"کلاس‌های آنلاین" }}{% endblock %}
+{% block heading %}{{ item.title|default:"کلاس‌های آنلاین" }}{% endblock %}
+{% block subheading %}{% if item %}<p>{% if about == "event" %}{{ item.get_event_type_display }} · {{ item.start_at|jalali_datetime }} · {{ item.get_status_display }}{% else %}تا {{ item.visible_until|jalali_datetime }}{% endif %} · {% if filters.branch %}شعبه‌ی {{ filters.branch.name }}{% else %}همه‌ی شعبه‌ها{% endif %}</p>{% endif %}{% endblock %}
+
+{% block page %}
+<section class="sv-card director-lead" aria-labelledby="onlineCountsTitle">
+  <h2 id="onlineCountsTitle" class="visually-hidden">خلاصه</h2>
+  <p class="director-lead__main">{{ counts.total|fa_digits }} دانش‌آموز{% if tracking %}؛ {{ counts.done|fa_digits }} {{ tracking.done_label }}، {{ counts.not_done|fa_digits }} {{ tracking.not_done_label }}{% endif %}.</p>
+  {% if tracking.note %}<p class="director-lead__line director-secondary">{{ tracking.note }}</p>{% endif %}
+</section>
+
+<section class="sv-card" aria-label="به تفکیک کلاس">
+  {% if counts.classes %}
+  <div class="sv-table-wrap">
+    <table class="sv-table director-table">
+      <thead><tr><th scope="col">کلاس</th><th scope="col" class="sv-num">دانش‌آموز</th>{% if tracking %}<th scope="col" class="sv-num">{{ tracking.done_label }}</th><th scope="col" class="sv-num">{{ tracking.not_done_label }}</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for row in counts.classes %}
+        <tr>
+          <td data-label="کلاس">{{ row.label|fa_digits }}</td>
+          <td data-label="دانش‌آموز" class="sv-num">{{ row.total|fa_digits }}</td>
+          {% if tracking %}
+          <td data-label="{{ tracking.done_label }}" class="sv-num">{{ row.done|fa_digits }}</td>
+          <td data-label="{{ tracking.not_done_label }}" class="sv-num">{{ row.not_done|fa_digits }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><p>به دانش‌آموزی {% if filters.branch %}از این شعبه {% endif %}نمی‌رسد.</p></div>
+  {% endif %}
+  <p><a class="link-action" href="{% url 'director:online' %}?{% if about == 'announcement' %}tab=announcements&amp;{% endif %}{{ director_query }}">بازگشت به فهرست</a></p>
+</section>
+{% endblock %}

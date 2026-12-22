@@ -175,6 +175,10 @@ class ClassCount:
     def label(self):
         return f"{self.grade} {self.section} · {self.branch}"
 
+    @property
+    def not_done(self):
+        return self.total - self.done
+
 
 @dataclass
 class Breakdown:
