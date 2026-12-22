@@ -684,7 +684,7 @@ The school runs some classes and exams online, on services that change. Families
 - Allowed domains are normalised on save (scheme, path, port, `*.`, `www.`, invisible characters, case), and a domain covers itself and its subdomains, so `www.example.com` and `example.com` are equivalent.
 - The domain error names the host and the allowed domains.
 
-**Direct links.** A plain link with `noopener noreferrer`, with no redirect view and no open tracking.
+**Direct links.** A plain link with `noopener noreferrer`, with no redirect view and no open tracking. *Superseded by ADR-028 (Phase 2): cards link through `/student/online/<id>/join/`, which counts opens.*
 
 ## Consequences
 
@@ -695,6 +695,42 @@ The school runs some classes and exams online, on services that change. Families
 * A separate `Audience` table was rejected: the admin can't edit it inline from the foreign-key side, and prefill and duplicate are copies anyway. Custom groups (Phase 2) become one more M2M and one more term in `audience.py`.
 * No redirect view means no open tracking; Phase 3 can add one without changing the data.
 * `core/moments.py` and `core/spreadsheet.py` hold what the blog and the calendar importer previously kept to themselves, with no change to their behaviour.
+
+---
+
+# ADR-028: Weekly Online Classes Are Concrete Occurrences That Follow the Calendar Through a Signal; Changes, Opens and Acknowledgements Are Recorded per Student
+
+**Status:** Accepted (2026-11-17, online classes Phase 2, Part A; plan `docs/plans/2026-11-online-classes-phase2-plan.md`).
+
+## Context
+
+The school runs the same online class every week, edits it as a whole and expects it to stop on official holidays. Families need to notice what changed, and the school wants to know who opened a link and who read an important banner. ADR-027 kept online classes apart from the timetable, with no tracking.
+
+## Decision
+
+**Series make real events.** `OnlineSeries` (an `AudienceTargets` plus the shared abstract `EventDetails`) generates one `OnlineEvent` per date (`series`, `occurrence_date`, unique together) for the whole range at once, inside one academic year. Every page, rule and query that works for an event works for an occurrence unchanged. A series edit updates future occurrences nobody edited on their own; editing one by itself marks it `detached`; started occurrences never change; dropped dates are deactivated, never deleted. Rejected: computing occurrences on the fly (every reader would need the rule, and per-date edits and access rows would have nowhere to live).
+
+**Closures reach occurrences through a signal.** `academic_calendar.signals.closures_synced` is sent from `sync_cancelled_sessions`, inside its transaction, whenever closures may have changed. `online_classes` listens; `academic_calendar` never imports it. A whole-day closure covering every class the audience reaches cancels the occurrence: «تعطیل رسمی» always, «تعطیلی غیرمنتظره» only with the series' `cancel_on_unplanned`. A partial closure only warns. Bell-scoped closures are ignored. A status set by hand (`status_by_hand`) is never changed by a sync, and a closure's cancellation is undone only if the occurrence still points at that closure.
+
+**Access rows have one owner.** `OnlineEventAccess` belongs to an event or to a series (a check constraint), so one import serves a whole term. On an occurrence the student's own row wins over the series row as a whole row, never field by field. Rejected: a separate table for series rows (every reader, the import and re-encryption would need two code paths).
+
+**Groups are one more target.** `StudentGroup` (branch, year, members) is one M2M on `AudienceTargets` and one term in `audience.py`, applied in both directions, as ADR-027 anticipated.
+
+**Changes are recorded once, where they are written.** `online_classes.changes.record` takes a snapshot before a write and records time, link (masked), status and personal-row changes as `OnlineEventChange`. Syncs record no user and say «سری» or «تقویم». A student sees «جدید» (never seen, created within `ONLINE_NEW_DAYS`) or «تغییر کرد: …» since `OnlineEventSeen`, computed as subqueries of the existing events query. Only `/student/online/` marks cards seen; the dashboard never does.
+
+**Opens go through our own URL.** Cards link to `/student/online/<id>/join/`, which applies the card's rules (404 outside the audience; otherwise the link, or back to the page with a plain reason) and counts the open (`OnlineEventOpen`). Personal links no longer appear in our pages; the response is `no-store` and `no-referrer`. Opening a link is not attendance, and the report says so.
+
+**Acknowledgement is an explicit act.** `Announcement.requires_ack` asks for «متوجه شدم»; until then the banner can't be closed and ranks right after urgent ones.
+
+**Reports reuse the audience summary.** Opens and acknowledgements are counts and filters on the existing summary and student list page, with an Excel export, behind `online_classes.view_open_report` and the admin's branches.
+
+## Consequences
+
+* The occurrence count grows with weeks × series (about 40 rows a year per weekly class), which the events query handles.
+* A closure edit costs one extra pass over the occurrences of its dates, in the same transaction.
+* Reversing migration 0005 needs every series-level access row deleted first, because `event` becomes required again.
+* `ONLINE_NEW_DAYS` keeps old events from showing «جدید» after deploy; the change log starts empty, so nothing shows «تغییر کرد» until something changes.
+* The student page costs two more queries (the sidebar badge), and one write on a load that shows new or changed cards.
 
 ---
 

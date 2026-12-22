@@ -24,6 +24,16 @@
 
 # [Unreleased]
 
+## Added (online classes Phase 2, Part A)
+
+- Student groups («گروه دانش‌آموزی»): a named list of students of one branch and year, usable as an audience for events, weekly classes and announcements.
+- Weekly online classes («کلاس آنلاین هفتگی»): weekdays, one time and a date range make real occurrences. Editing the series updates future occurrences; an occurrence edited on its own leaves the series until «برگرداندن به سری». The school calendar's official holidays cancel occurrences (unplanned closures too, if the series asks); a closure of only part of the audience is listed on the series page. Personal login details can be entered once for the whole series. New command `sync_online_series`.
+- Students see «جدید» or «تغییر کرد: زمان / لینک / وضعیت / اطلاعات ورود» on cards, and a count on «کلاس‌های آنلاین» in the sidebar. The event page lists recent changes, and can create an urgent banner when the time, link or status changes within 72 hours of the start.
+- «ورود» goes through the school's own link, which counts who opened it; the event's summary and student list show «باز کرده / باز نکرده», with a filter and Excel export (permission `view_open_report`).
+- Announcements can ask for «متوجه شدم»; the summary shows who acknowledged, with the same filter and export.
+- Settings `ONLINE_NEW_DAYS` (7) and `ONLINE_URGENT_CHANGE_HOURS` (72).
+- Migrations `online_classes` 0003–0008. Details in `docs/plans/2026-11-online-classes-phase2.md` and ADR-028.
+
 ## Changed (online classes: audience summaries and student lists)
 
 - The event and announcement admin pages show one line of counts: audience, plus with a row and without a row for personal events. Below it is a per-class table, collapsed by default and ordered by grade and section. Students are never listed one by one, and the query count is fixed whatever the audience size.
