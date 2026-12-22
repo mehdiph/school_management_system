@@ -19,9 +19,10 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from . import audience, permissions, reports, services
-from .manage_forms import EventForm
-from .models import Announcement, OnlineEvent
+from . import audience, changes, importer, permissions, reports, services
+from .import_template import build_template
+from .manage_forms import AccessForm, EventForm
+from .models import Announcement, OnlineEvent, OnlineEventAccess
 
 ITEMS_PER_PAGE = 20
 
@@ -171,8 +172,15 @@ def students(request, kind, pk):
     if listed.tracking and request.GET.get("export") == "xlsx":
         return listed.export()
     query = f"?{request.GET.urlencode()}" if request.GET else ""
+    links = {}
+    if _personal(item):
+        links = {
+            "row_url": lambda row: kind.url("_access", item.pk, row.pk),
+            "add_url": lambda enrollment: f"{kind.url('_access_add', item.pk)}?student={enrollment.student_id}",
+        }
     return _render(request, "students", {
-        **listed.context(),
+        **listed.context(**links),
+        "import_url": kind.url("_access_import", item.pk) if links else "",
         "kind": kind,
         "section": kind.key,
         "back_url": kind.url("", item.pk),
@@ -193,6 +201,71 @@ def exclude(request, kind, pk):
         raise Http404
     messages.success(request, "تغییر مخاطبان ذخیره شد.")
     return redirect(f"{kind.url('_students', item.pk)}?{request.GET.urlencode()}")
+
+
+# ----------------------------------------------------------------------
+# Personal access rows (D22): written here, never read back (D18)
+# ----------------------------------------------------------------------
+
+def _own_personal(request, pk):
+    items = permissions.own_items(request.panel_scope, OnlineEvent).filter(access_mode=OnlineEvent.AccessMode.PERSONAL)
+    return get_object_or_404(items.select_related("platform"), pk=pk)
+
+
+@panel_page
+def access_edit(request, pk, row_pk=None):
+    """
+    A student's row, reached only through the author's own event and only while
+    the student is in its audience. What is stored is never shown: a blank
+    field keeps it.
+    """
+
+    event = _own_personal(request, pk)
+    row = None
+    if row_pk is not None:
+        rows = OnlineEventAccess.objects.of(event).select_related("student__user")
+        reached = audience.reached_enrollments(event).order_by().values("student")
+        row = get_object_or_404(rows.filter(student__in=reached), pk=row_pk)
+    form = AccessForm(
+        request.POST or None, instance=row, event=event, request=request, input_class=_ui(request)["input"],
+        initial={"student": request.GET.get("student", "")} if row is None else None,
+    )
+    students_url = KINDS["event"].url("_students", event.pk)
+    if request.method == "POST" and form.is_valid():
+        way_in = form.changes_way_in
+        with transaction.atomic():
+            saved = form.save()
+            if way_in:
+                changes.record_access(saved, user=request.user)
+        messages.success(request, "اطلاعات ورود ذخیره شد.")
+        return redirect(students_url)
+    return _render(request, "access_form", {
+        "section": "event", "form": form, "row": row, "item": event, "back_url": students_url,
+    })
+
+
+@panel_page
+@require_GET
+def access_template(request, pk):
+    event = _own_personal(request, pk)
+    return reports.xlsx_response(build_template(event, national_codes=False), f"online-access-{event.pk}.xlsx")
+
+
+@panel_page
+def access_import(request, pk):
+    event = _own_personal(request, pk)
+    step = importer.handle(request, event, audience_only=True)
+    if step.saved:
+        messages.success(request, importer.saved_message(*step.saved))
+        return redirect(KINDS["event"].url("_students", event.pk))
+    return _render(request, "access_import", {
+        **step.context(),
+        "section": "event",
+        "item": event,
+        "back_url": KINDS["event"].url("_students", event.pk),
+        "import_url": KINDS["event"].url("_access_import", event.pk),
+        "template_url": KINDS["event"].url("_access_template", event.pk),
+    })
 
 
 # ----------------------------------------------------------------------

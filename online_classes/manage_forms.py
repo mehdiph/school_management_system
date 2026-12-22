@@ -8,8 +8,11 @@ from django import forms
 
 from core.templatetags.jalali_tags import fa_digits
 
-from .forms import OnlineEventAdminForm
-from .models import OnlineEvent
+from student.models import StudentProfile
+
+from . import audience
+from .forms import OnlineEventAccessForm, OnlineEventAdminForm
+from .models import OnlineEvent, OnlineEventAccess
 
 
 def class_label(school_class):
@@ -86,3 +89,25 @@ class EventForm(PanelFormMixin, OnlineEventAdminForm):
         if "class_subject" in self.changed_data:
             self.instance.subject = None  # filled again from the lesson on save
         return cleaned
+
+
+class AccessForm(OnlineEventAccessForm):
+    """One student's way in, for the author's own event (D22): a new row only for a student of the audience."""
+
+    require_audience = True
+
+    def __init__(self, *args, event, request, input_class="", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.parent_event, self.request = event, request
+        if not self.instance.pk:
+            student = self.fields["student"]
+            student.queryset = (
+                StudentProfile.objects.filter(pk__in=audience.reached_enrollments(event).order_by().values("student"))
+                .exclude(pk__in=OnlineEventAccess.objects.of(event).values("student"))
+                .select_related("user")
+                .order_by("user__last_name", "user__first_name", "pk")
+            )
+            student.empty_label = "انتخاب کنید"
+            student.label_from_instance = lambda s: f"{s.user.get_full_name()} ({s.student_code or '—'})"
+        for field in self.fields.values():
+            field.widget.attrs["class"] = input_class

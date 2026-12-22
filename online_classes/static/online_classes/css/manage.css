@@ -159,3 +159,18 @@ a.om-item__title:hover { text-decoration: underline; }
 }
 
 .om .om-current { border-color: currentColor; font-weight: 700; }
+
+/* the import page: rows shared with the admin's page */
+.om .calendar-admin__row--error td { background: var(--ui-danger-surface, var(--danger-bg, #fef2f2)); }
+
+.om .errorlist { margin: 0; padding: 0; list-style: none; }
+
+.om-guide ul { padding-inline-start: 1.2em; }
+
+.om-guide li { margin-block: 4px; }
+
+.om-card h3 { margin-block: var(--om-gap-sm) 8px; font-size: .95rem; }
+
+@media (max-width: 768px) {
+    .om-table tbody td[dir="ltr"] { flex-direction: row-reverse; }
+}

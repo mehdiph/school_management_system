@@ -1,0 +1,21 @@
+{% extends ui.shell %}
+{# One student's own way in (D22). What is stored is never shown; a blank field keeps it. #}
+
+{% block heading %}اطلاعات ورود{% endblock %}
+{% block subheading %}{{ item.title }}{% endblock %}
+{% block head_actions %}<a class="{{ ui.btn }}" href="{{ back_url }}">بازگشت به دانش‌آموزان</a>{% endblock %}
+
+{% block page %}
+<form method="post" class="om-form" novalidate autocomplete="off">
+  {% csrf_token %}
+  {% if form.errors %}<p class="{{ ui.warning }}" role="alert">ثبت نشد؛ موردهای مشخص‌شده را درست کنید.</p>{% endif %}
+  {% for error in form.non_field_errors %}<p class="{{ ui.warning }}" role="alert">{{ error }}</p>{% endfor %}
+  <section class="{{ ui.card }}">
+    {% if row %}<p class="{{ ui.muted }}">مقدار ثبت‌شده نشان داده نمی‌شود. برای عوض کردن، مقدار تازه را بنویسید؛ خانه‌ی خالی چیزی را تغییر نمی‌دهد.</p>{% endif %}
+    <div class="om-fields">
+      {% for field in form %}{% include "online_classes/manage/_field.html" %}{% endfor %}
+    </div>
+  </section>
+  <div class="om-actions"><button type="submit" class="{{ ui.primary }}">ذخیره</button></div>
+</form>
+{% endblock %}
