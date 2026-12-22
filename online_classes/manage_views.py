@@ -17,8 +17,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
 
-from . import permissions, services
+from . import audience, permissions, reports, services
 from .manage_forms import EventForm
 from .models import OnlineEvent
 
@@ -127,6 +128,7 @@ def item_edit(request, kind, pk=None):
         return redirect(kind.url("", saved.pk))
     return _render(request, "edit", {
         "kind": kind, "section": kind.key, "form": form, "item": item, "list_url": kind.url("s"),
+        "students_url": kind.url("_students", item.pk) if item else "",
     })
 
 
@@ -139,3 +141,55 @@ def _save(kind, form, user):
         services.save_item(item, user)
     form.save_m2m()
     return item
+
+
+# ----------------------------------------------------------------------
+# The student list and its report (D23, D24, D26)
+# ----------------------------------------------------------------------
+
+def _personal(item):
+    """The item as a personal event, whose access rows are listed; ``None`` for anything else."""
+
+    is_personal = getattr(item, "access_mode", None) == OnlineEvent.AccessMode.PERSONAL
+    return item if is_personal else None
+
+
+def _tracking(item):
+    return reports.event_tracking(item) if isinstance(item, OnlineEvent) else reports.announcement_tracking(item)
+
+
+@panel_page
+@require_GET
+def students(request, kind, pk):
+    """Who receives the author's item, who opened it, and whom they have left out."""
+
+    item = _own(request, kind, pk)
+    listed = reports.StudentList(
+        item, request.GET, event=_personal(item), tracking=_tracking(item),
+        class_ids=request.panel_scope.class_ids, national_code=False,
+    )
+    if listed.tracking and request.GET.get("export") == "xlsx":
+        return listed.export()
+    query = f"?{request.GET.urlencode()}" if request.GET else ""
+    return _render(request, "students", {
+        **listed.context(),
+        "kind": kind,
+        "section": kind.key,
+        "back_url": kind.url("", item.pk),
+        "exclude_url": kind.url("_exclude", item.pk) + query,
+        "excluded": audience.excluded_in_classes(item),
+    })
+
+
+@panel_page
+@require_POST
+def exclude(request, kind, pk):
+    """«نشان نده» and «برگرداندن» (D24); a student who isn't on that list is a 404, named nowhere."""
+
+    item = _own(request, kind, pk)
+    change = {"exclude": services.exclude_student, "restore": services.restore_student}.get(request.POST.get("action"))
+    student = request.POST.get("student", "")
+    if change is None or not student.isdecimal() or not change(item, int(student)):
+        raise Http404
+    messages.success(request, "تغییر مخاطبان ذخیره شد.")
+    return redirect(f"{kind.url('_students', item.pk)}?{request.GET.urlencode()}")

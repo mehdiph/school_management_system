@@ -69,7 +69,7 @@ class AccessMatrixTests(PanelPageBase, TestCase):
         """``{url name: url args}`` for every page about the teacher's own item."""
 
         self.event = self.own_event()
-        return {"event": (self.event.pk,)}
+        return {name: (self.event.pk,) for name in ("event", "event_students", "event_exclude")}
 
     def test_every_page_is_covered(self):
         names = {pattern.name for pattern in manage_urls.urlpatterns}

@@ -174,6 +174,9 @@ class StudentList:
                 line["tracked"] = [
                     tracked_cell(getattr(enrollment, f"tracked_{name}")) for name in self.tracking.field_names
                 ]
+                line["tracked_cells"] = [
+                    (label, value) for (_, label), value in zip(self.tracking.fields, line["tracked"])
+                ]
             if row is not None and row_url:
                 line["row_url"] = row_url(row)
             elif self.event is not None and row is None and add_url:

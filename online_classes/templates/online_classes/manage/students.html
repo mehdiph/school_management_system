@@ -1,0 +1,31 @@
+{% extends ui.shell %}
+{% load jalali_tags %}
+{# The students the author's own item reaches (reports.StudentList), with «نشان نده» / «برگرداندن» (D24). #}
+
+{% block heading_title %}دانش‌آموزان: {{ item.title }}{% endblock %}
+{% block heading %}{{ item.title }}{% endblock %}
+{% block subheading %}دانش‌آموزان مخاطب{% endblock %}
+{% block head_actions %}<a class="{{ ui.btn }}" href="{{ back_url }}">بازگشت به {{ kind.noun }}</a>{% endblock %}
+
+{% block page %}
+{% include "online_classes/manage/_students.html" %}
+
+{% if excluded %}
+<section class="{{ ui.card }}" aria-labelledby="om-excluded">
+  <h2 class="{{ ui.title }}" id="om-excluded">کنار گذاشته‌شده‌ها</h2>
+  <p class="{{ ui.muted }}">این {{ kind.noun }} به این دانش‌آموزان نشان داده نمی‌شود.</p>
+  <ul class="om-list">
+    {% for enrollment in excluded %}
+    <li class="om-item om-item__main">
+      <span>{{ enrollment.student.user.get_full_name }} <span class="om-item__meta">{{ enrollment.school_class.grade.name }} {{ enrollment.school_class.section|fa_digits }}</span></span>
+      <form method="post" action="{{ exclude_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="student" value="{{ enrollment.student_id }}">
+        <button class="{{ ui.small }}" name="action" value="restore">برگرداندن</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

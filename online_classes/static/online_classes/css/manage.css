@@ -102,6 +102,8 @@ a.om-item__title:hover { text-decoration: underline; }
 
 .om-item__meta { margin: 0; font-size: .85rem; color: var(--om-muted); overflow-wrap: anywhere; }
 
+.om-summary { margin: 0 0 var(--om-gap-sm); }
+
 .om-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--om-gap-sm); }
 
 /* ---------------------------------------------------------------- tables */
@@ -122,7 +124,7 @@ a.om-item__title:hover { text-decoration: underline; }
 
 .om-table form { margin: 0; }
 
-.om-filters { display: grid; gap: var(--om-gap-sm); align-items: end; }
+.om-filters { margin-block-start: var(--om-gap-sm); display: grid; gap: var(--om-gap-sm); align-items: end; }
 
 @media (min-width: 720px) {
     .om-filters { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }

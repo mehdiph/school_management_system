@@ -12,4 +12,6 @@ urlpatterns = [
     path("events/", views.item_list, EVENT, name="events"),
     path("events/add/", views.item_edit, EVENT, name="event_add"),
     path("events/<int:pk>/", views.item_edit, EVENT, name="event"),
+    path("events/<int:pk>/students/", views.students, EVENT, name="event_students"),
+    path("events/<int:pk>/students/exclude/", views.exclude, EVENT, name="event_exclude"),
 ]
