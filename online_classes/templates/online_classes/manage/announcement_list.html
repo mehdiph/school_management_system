@@ -1,0 +1,5 @@
+{% extends "online_classes/manage/_list.html" %}
+{% load jalali_tags %}
+{% block subheading %}اطلاعیه‌هایی که خودتان برای کلاس‌هایتان ثبت کرده‌اید.{% endblock %}
+{% block item_badges %}<span class="{{ ui.badge }}">{{ item.get_level_display }}</span>{% if item.visible_until <= now %}<span class="{{ ui.badge }}">پایان یافته</span>{% elif item.visible_from <= now and item.is_active %}<span class="{{ ui.badge_ok }}">در حال نمایش</span>{% endif %}{% if item.requires_ack %}<span class="{{ ui.badge }}">نیاز به «متوجه شدم»</span>{% endif %}{% endblock %}
+{% block item_meta %}از {{ item.visible_from|jalali_datetime }} تا {{ item.visible_until|jalali_datetime }}{% endblock %}

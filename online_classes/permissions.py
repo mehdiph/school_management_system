@@ -50,9 +50,11 @@ class PanelScope:
             .order_by("branch__order", "grade__level", "section")
         )
 
-    def class_subjects(self):
+    def class_subjects(self, keep=None):
+        """The teacher's own lessons; ``keep``: one an edited event already has, so saving doesn't clear it."""
+
         return (
-            ClassSubject.objects.filter(pk__in=self.class_subject_ids)
+            ClassSubject.objects.filter(Q(pk__in=self.class_subject_ids) | Q(pk=keep))
             .select_related("subject", "school_class__grade", "school_class__branch")
             .order_by("school_class__branch__order", "school_class__grade__level", "school_class__section", "subject__name")
         )

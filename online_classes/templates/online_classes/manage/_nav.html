@@ -1,4 +1,5 @@
 <nav class="{{ ui.tabs }}" aria-label="بخش‌های کلاس‌های آنلاین">
   <a class="{{ ui.tab }}{% if section == 'event' %} {{ ui.current }}{% endif %}" href="{% url 'online_manage:events' %}"{% if section == 'event' %} aria-current="page"{% endif %}>کلاس‌ها و آزمون‌ها</a>
+  {% if not scope.is_teacher %}<a class="{{ ui.tab }}{% if section == 'announcement' %} {{ ui.current }}{% endif %}" href="{% url 'online_manage:announcements' %}"{% if section == 'announcement' %} aria-current="page"{% endif %}>اطلاعیه‌ها</a>{% endif %}
   <a class="{{ ui.tab }}{% if section == 'reports' %} {{ ui.current }}{% endif %}" href="{% url 'online_manage:reports' %}"{% if section == 'reports' %} aria-current="page"{% endif %}>گزارش کلاس‌های من</a>
 </nav>

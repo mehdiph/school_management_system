@@ -21,7 +21,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from . import audience, changes, importer, permissions, reports, services
 from .import_template import build_template
-from .manage_forms import AccessForm, EventForm
+from .manage_forms import AccessForm, AnnouncementForm, EventForm
 from .models import Announcement, OnlineEvent, OnlineEventAccess
 
 ITEMS_PER_PAGE = 20
@@ -66,16 +66,24 @@ class Kind:
 
 KINDS = {
     "event": Kind("event", OnlineEvent, EventForm, "رویداد", "کلاس‌ها و آزمون‌های من", "کلاس یا آزمون تازه", ("-start_at", "-pk")),
+    "announcement": Kind(
+        "announcement", Announcement, AnnouncementForm, "اطلاعیه", "اطلاعیه‌های من", "اطلاعیه‌ی تازه", ("-visible_from", "-pk"),
+    ),
 }
 
 
 def panel_page(view):
-    """Teachers and supporters only, never cached; ``kind`` becomes a ``Kind``."""
+    """
+    Teachers and supporters only, never cached; ``kind`` becomes a ``Kind``.
+    Announcements are a supporter's (D25): a 404 for a teacher.
+    """
 
     @never_cache
     @permissions.panel_required
     @wraps(view)
     def wrapper(request, *args, kind=None, **kwargs):
+        if kind == "announcement" and request.panel_scope.is_teacher:
+            raise Http404
         if kind is not None:
             kwargs["kind"] = KINDS[kind]
         return view(request, *args, **kwargs)

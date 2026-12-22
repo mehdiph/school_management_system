@@ -15,8 +15,8 @@ from accounts.models import User
 from core.moments import format_jalali_datetime
 from core.testing import make_school_class, make_superuser, make_user
 from online_classes import manage_urls
-from online_classes.models import OnlineEvent
-from online_classes.testing import NOW, PanelMixin, make_access, make_event, make_platform
+from online_classes.models import Announcement, OnlineEvent
+from online_classes.testing import NOW, PanelMixin, make_access, make_announcement, make_event, make_platform
 from student.selectors import current_enrollment
 
 from .. import audience, changes
@@ -66,6 +66,10 @@ class AccessMatrixTests(PanelPageBase, TestCase):
     SHARED = {"events", "event_add", "reports"}
     #: Read-only reports, open to whoever has a class the item reaches (D28; ``test_manage_reports``).
     REPORTS = {"report_event", "report_announcement"}
+    #: The supporter's announcements (``AnnouncementPageTests``).
+    ANNOUNCEMENTS = {
+        "announcements", "announcement_add", "announcement", "announcement_students", "announcement_exclude",
+    }
 
     def targets(self):
         """``{url name: url args}`` for every page about the teacher's own item."""
@@ -77,7 +81,7 @@ class AccessMatrixTests(PanelPageBase, TestCase):
 
     def test_every_page_is_covered(self):
         names = {pattern.name for pattern in manage_urls.urlpatterns}
-        self.assertEqual(names, self.SHARED | self.REPORTS | set(self.targets()))
+        self.assertEqual(names, self.SHARED | self.REPORTS | self.ANNOUNCEMENTS | set(self.targets()))
 
     def test_only_the_author_reaches_an_items_pages(self):
         second_maths, _ = self.make_teacher(self.branch_a)
@@ -94,7 +98,8 @@ class AccessMatrixTests(PanelPageBase, TestCase):
         self.assertEqual(self.event.title, "کلاس ریاضی")
 
     def test_other_roles_reach_nothing(self):
-        targets = {**{name: () for name in self.SHARED}, **self.targets(), **{name: (1,) for name in self.REPORTS}}
+        targets = {**{name: () for name in self.SHARED}, **self.targets(), **{name: (1,) for name in self.REPORTS},
+                   **{name: () if name in ("announcements", "announcement_add") else (1,) for name in self.ANNOUNCEMENTS}}
         others = [self.student_a1.user, make_user(User.Roles.DIRECTOR), make_superuser(), None]
         for user in others:
             self.client.logout()
@@ -287,3 +292,105 @@ class EventPageTests(PanelPageBase, TestCase):
         for user, page in ((self.teacher, reverse("core:dashboard")), (self.supporter, url("events"))):
             self.login(user)
             self.assertContains(self.client.get(page), f'href="{url("events")}"')
+
+
+    def test_a_lesson_set_by_an_admin_is_kept(self):
+        event = self.own_event(class_subject=self.art_a1)
+        self.login(self.teacher)
+        self.client.post(url("event", event.pk), self.event_data(class_subject=self.art_a1.pk, title="تازه"))
+        event.refresh_from_db()
+        self.assertEqual((event.title, event.class_subject), ("تازه", self.art_a1))
+
+
+class AnnouncementPageTests(PanelPageBase, TestCase):
+    """A supporter's announcements (D25); a teacher has none."""
+
+    def data(self, **overrides):
+        data = {
+            "title": "جلسه", "body": "متن", "level": "important", "classes": [self.class_a1.pk],
+            "visible_from": format_jalali_datetime(NOW - timedelta(hours=1)),
+            "visible_until": format_jalali_datetime(NOW + timedelta(days=1)),
+            "requires_ack": "on", "is_dismissible": "on", "is_active": "on",
+        }
+        return {**data, **overrides}
+
+    def own(self, user=None, **fields):
+        return make_announcement({"classes": [self.class_a1]}, created_by=user or self.supporter, **fields)
+
+    def test_adding_one_their_class_sees(self):
+        self.login(self.supporter)
+        response = self.client.post(url("announcement_add"), self.data())
+        banner = Announcement.objects.get()
+        self.assertRedirects(response, url("announcement", banner.pk))
+        self.assertEqual((banner.created_by, banner.level, banner.requires_ack), (self.supporter, "important", True))
+        self.assertTrue(self.sees(self.student_a1, banner))
+        self.assertFalse(self.sees(self.student_a2, banner))
+
+    def test_urgent_is_refused_and_other_fields_ignored(self):
+        self.login(self.supporter)
+        page = self.client.post(url("announcement_add"), self.data(level="urgent"))
+        self.assertIn("level", page.context["form"].errors)
+        self.client.post(url("announcement_add"), self.data(
+            is_pinned="on", priority="99", is_whole_school="on", created_by=self.other_supporter.pk,
+            branches=[self.branch_b.pk], students=[self.student_b1.pk],
+        ))
+        banner = Announcement.objects.get()
+        self.assertEqual((banner.is_pinned, banner.priority, banner.is_whole_school), (False, 0, False))
+        self.assertEqual(banner.created_by, self.supporter)
+        self.assertFalse(banner.branches.exists() or banner.students.exists())
+
+    def test_forged_classes_and_events_are_refused(self):
+        self.login(self.supporter)
+        for school_class in (self.class_a2, self.class_b1):
+            page = self.client.post(url("announcement_add"), self.data(classes=[school_class.pk]))
+            self.assertIn("classes", page.context["form"].errors)
+        for event in (make_event(), self.own_event(self.colleague)):
+            page = self.client.post(url("announcement_add"), self.data(event=event.pk))
+            self.assertIn("event", page.context["form"].errors)
+        self.assertFalse(Announcement.objects.exists())
+        mine = self.own_event(self.supporter)
+        self.client.post(url("announcement_add"), self.data(event=mine.pk))
+        self.assertEqual(Announcement.objects.get().event, mine)
+
+    def test_saving_keeps_what_an_admin_set(self):
+        event = make_event()
+        banner = self.own(priority=5, is_pinned=True, event=event)
+        self.login(self.supporter)
+        self.client.post(url("announcement", banner.pk), self.data(event=event.pk))
+        banner.refresh_from_db()
+        self.assertEqual((banner.title, banner.priority, banner.is_pinned, banner.event), ("جلسه", 5, True, event))
+
+    def test_only_the_author_reaches_it(self):
+        banner = self.own()
+        names = ("announcement", "announcement_students", "announcement_exclude")
+        for user in (self.other_supporter, self.teacher, self.colleague):
+            self.login(user)
+            for name in names:
+                for method in ("get", "post"):
+                    with self.subTest(user=user, page=name, method=method):
+                        response = getattr(self.client, method)(url(name, banner.pk), self.data())
+                        self.assertIn(response.status_code, (404, 405))
+        self.login(self.supporter)
+        self.assertEqual(self.client.get(url("announcement", banner.pk)).status_code, 200)
+        banner.level = Announcement.Level.URGENT  # raised by an admin: out of the supporter's hands
+        banner.save()
+        self.assertEqual(self.client.get(url("announcement", banner.pk)).status_code, 404)
+        self.assertContains(self.client.get(url("announcements")), "خارج از کلاس‌های فعلی شما")
+
+    def test_a_teacher_has_no_announcement_pages(self):
+        self.own(self.teacher)
+        self.login(self.teacher)
+        for name in ("announcements", "announcement_add"):
+            self.assertEqual(self.client.get(url(name)).status_code, 404)
+            self.assertEqual(self.client.post(url(name), self.data()).status_code, 404)
+        self.assertNotContains(self.client.get(url("events")), url("announcements"))
+        self.assertEqual(Announcement.objects.count(), 1)
+
+    def test_the_student_list_reports_and_excludes(self):
+        banner = self.own(requires_ack=True)
+        self.login(self.supporter)
+        self.assertContains(self.client.get(url("announcement_students", banner.pk)), "تأیید نکرده")
+        self.client.post(url("announcement_exclude", banner.pk), {"action": "exclude", "student": self.student_a1.pk})
+        self.assertFalse(self.sees(self.student_a1, banner))
+        forged = {"action": "exclude", "student": self.student_a2.pk}
+        self.assertEqual(self.client.post(url("announcement_exclude", banner.pk), forged).status_code, 404)

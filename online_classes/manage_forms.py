@@ -5,14 +5,15 @@ be posted: ``Meta.fields`` decides, not the page.
 """
 
 from django import forms
+from django.db.models import Q
 
-from core.templatetags.jalali_tags import fa_digits
+from core.templatetags.jalali_tags import fa_digits, jalali_datetime
 
 from student.models import StudentProfile
 
-from . import audience
-from .forms import OnlineEventAccessForm, OnlineEventAdminForm
-from .models import OnlineEvent, OnlineEventAccess
+from . import audience, permissions
+from .forms import AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm
+from .models import Announcement, OnlineEvent, OnlineEventAccess
 
 
 def class_label(school_class):
@@ -73,7 +74,7 @@ class EventForm(PanelFormMixin, OnlineEventAdminForm):
         super().__init__(*args, scope=scope, **kwargs)
         if scope.is_teacher:
             lesson = self.fields["class_subject"]
-            lesson.queryset = scope.class_subjects()
+            lesson.queryset = scope.class_subjects(keep=self.instance.class_subject_id)
             lesson.label = "درس"
             lesson.empty_label = "بدون درس مشخص"
             lesson.label_from_instance = lesson_label
@@ -89,6 +90,40 @@ class EventForm(PanelFormMixin, OnlineEventAdminForm):
         if "class_subject" in self.changed_data:
             self.instance.subject = None  # filled again from the lesson on save
         return cleaned
+
+
+class AnnouncementForm(PanelFormMixin, AnnouncementAdminForm):
+    """A supporter's announcement (D25): «اطلاع‌رسانی» or «مهم», no image, no priority, no pin."""
+
+    SECTIONS = (
+        ("متن", ("title", "level", "body", "button_label", "button_url", "event")),
+        ("مخاطبان", ("classes",)),
+        ("نمایش", ("visible_from", "visible_until", "requires_ack", "is_dismissible", "is_active")),
+    )
+
+    class Meta:
+        model = Announcement
+        fields = (
+            "title", "level", "body", "button_label", "button_url", "event", "classes", "visible_from",
+            "visible_until", "requires_ack", "is_dismissible", "is_active",
+        )
+        widgets = {
+            "classes": forms.CheckboxSelectMultiple,
+            "body": forms.Textarea(attrs={"rows": 4}),
+            "button_url": forms.TextInput(attrs={"dir": "ltr"}),
+        }
+
+    def __init__(self, *args, scope, input_class="", **kwargs):
+        super().__init__(*args, scope=scope, **kwargs)
+        level = self.fields["level"]
+        level.choices = [choice for choice in level.choices if choice[0] != Announcement.Level.URGENT]
+        event = self.fields["event"]
+        event.queryset = OnlineEvent.objects.filter(
+            Q(pk__in=permissions.own_items(scope, OnlineEvent).values("pk")) | Q(pk=self.instance.event_id)
+        ).order_by("-start_at")
+        event.label_from_instance = lambda e: f"{e.title} ({jalali_datetime(e.start_at)})"
+        self.fields["is_dismissible"].help_text = ""  # about «فوری», which isn't offered here
+        self.setup_panel(input_class)
 
 
 class AccessForm(OnlineEventAccessForm):
