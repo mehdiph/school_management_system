@@ -9,6 +9,7 @@ import logging
 from dataclasses import dataclass
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from core.templatetags.jalali_tags import fa_digits, format_jalali
@@ -230,9 +231,21 @@ def _cards(events, enrollment, now):
 
     personal = {card.event.pk: card for card in cards if card.is_personal}
     if personal:
-        rows = OnlineEventAccess.objects.filter(student_id=enrollment.student_id, event__in=personal)
-        for row in rows:
-            _attach_access(personal[row.event_id], row)
+        # One query for both kinds of row; an occurrence's own row wins over its series' row (Phase 2, D3).
+        series_ids = {card.event.series_id for card in personal.values() if card.event.series_id}
+        owners = Q(event__in=personal)
+        if series_ids:
+            owners |= Q(series__in=series_ids)
+        own, by_series = {}, {}
+        for row in OnlineEventAccess.objects.filter(owners, student_id=enrollment.student_id):
+            if row.event_id:
+                own[row.event_id] = row
+            else:
+                by_series[row.series_id] = row
+        for event_id, card in personal.items():
+            row = own.get(event_id) or by_series.get(card.event.series_id)
+            if row is not None:
+                _attach_access(card, row)
 
     for card in cards:
         if card.event.access_mode == OnlineEvent.AccessMode.SHARED and card.event.can_join_at(now):

@@ -15,3 +15,16 @@
   {{ block.super }}
   {% if audience %}{% include "admin/online_classes/_audience_report.html" %}{% endif %}
 {% endblock %}
+
+{% block content %}
+  {{ block.super }}
+  {% if can_reattach %}
+  {# Outside the change form: a form can't hold another one. POST only (D2). #}
+  <form method="post" action="{% url 'admin:online_classes_onlineevent_reattach' original.pk %}" class="online-reattach">
+    {% csrf_token %}
+    <p>این جلسه جدا از سری است؛ ویرایش سری آن را تغییر نمی‌دهد.
+      <button type="submit" class="button">برگرداندن به سری</button>
+      (عنوان، زمان، لینک و مخاطبان دوباره از سری گرفته می‌شود.)</p>
+  </form>
+  {% endif %}
+{% endblock %}

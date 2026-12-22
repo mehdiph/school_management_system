@@ -28,6 +28,8 @@ from student.models.student_enrollment import StudentEnrollment
 ALL_TARGET_FIELDS = ("branches", "grades", "classes", "students", "groups", "excluded_students")
 #: The targets that add students; ``excluded_students`` only removes them.
 POSITIVE_TARGET_FIELDS = ALL_TARGET_FIELDS[:-1]
+#: The form fields of an audience, «کل مدرسه» included.
+AUDIENCE_FORM_FIELDS = ("is_whole_school",) + ALL_TARGET_FIELDS
 
 
 def _usable_group_members():
@@ -145,10 +147,12 @@ def _scoped(item, branch_ids):
     return enrollments
 
 
-def _has_row(event):
+def _has_row(owner):
+    """A student has a way in: an own row, or (for an occurrence) the series' row (Phase 2, D3)."""
+
     from .models import OnlineEventAccess  # models import this module
 
-    return Exists(OnlineEventAccess.objects.filter(event=event, student=OuterRef("student_id")))
+    return Exists(OnlineEventAccess.objects.applying_to(owner).filter(student=OuterRef("student_id")))
 
 
 @dataclass
@@ -188,8 +192,8 @@ class Breakdown:
 def breakdown(item, branch_ids=None, event=None):
     """
     One aggregate query, whatever the audience size. ``event``: a personal
-    event, to count who has no access row; rows of students outside the
-    audience aren't counted.
+    event or series, to count who has no access row (an occurrence counts its
+    series' rows too); rows of students outside the audience aren't counted.
     """
 
     counts = {"total": Count("pk")}
@@ -239,7 +243,8 @@ def students(item, branch_ids=None, event=None):
         from .models import OnlineEventAccess
 
         enrollments = enrollments.annotate(access_id=Subquery(
-            OnlineEventAccess.objects.filter(event=event, student=OuterRef("student_id")).values("pk")[:1]
+            OnlineEventAccess.objects.applying_to(event).filter(student=OuterRef("student_id"))
+            .own_first().values("pk")[:1]
         ))
     return enrollments
 

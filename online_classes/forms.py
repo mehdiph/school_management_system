@@ -6,6 +6,8 @@ decides, whatever the browser sent.
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django_jalali import forms as jforms
+from django_jalali.admin.widgets import AdminjDateWidget
 from django.db.models import Q
 from django.utils.html import format_html
 
@@ -17,7 +19,8 @@ from student.models.student_profile import StudentProfile
 
 from . import audience
 from .pickers import pickable_students
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, StudentGroup
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
+from .models.series import WEEKDAYS, WEEKEND
 from .validators import clean_url, validate_https_url
 
 MOMENT_HELP = "به تاریخ شمسی و ساعت تهران، مثل ۱۴۰۵/۰۹/۱۲ ۱۰:۳۰."
@@ -147,6 +150,47 @@ class OnlineEventAdminForm(AudienceFormMixin, forms.ModelForm):
         return cleaned
 
 
+class OnlineSeriesAdminForm(AudienceFormMixin, forms.ModelForm):
+    """A weekly class: the event's details, weekdays and one time, a date range in one academic year (D2, D6)."""
+
+    weekdays = forms.TypedMultipleChoiceField(
+        label="روزهای هفته",
+        choices=WEEKDAYS,
+        coerce=int,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="پنج‌شنبه و جمعه هم مجاز است؛ تعطیلی‌های تقویم مدرسه در این دو روز اثری ندارد.",
+    )
+    start_time = forms.TimeField(label="ساعت شروع", widget=forms.TimeInput(format="%H:%M", attrs={"dir": "ltr", "size": 6}))
+    end_time = forms.TimeField(label="ساعت پایان", widget=forms.TimeInput(format="%H:%M", attrs={"dir": "ltr", "size": 6}))
+    start_date = jforms.jDateField(label="از تاریخ", widget=AdminjDateWidget)
+    end_date = jforms.jDateField(label="تا تاریخ", widget=AdminjDateWidget)
+
+    class Meta:
+        model = OnlineSeries
+        fields = "__all__"
+
+    def __init__(self, *args, request=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setup_audience(request)
+        if self.instance.pk and not self.is_bound:
+            self.initial["weekdays"] = sorted(self.instance.weekday_set)
+        if "platform" in self.fields:
+            current = self.instance.platform_id
+            self.fields["platform"].queryset = OnlinePlatform.objects.filter(Q(is_active=True) | Q(pk=current))
+
+    def clean_weekdays(self):
+        return "".join(str(day) for day in sorted(set(self.cleaned_data["weekdays"])))
+
+    @property
+    def includes_weekend(self):
+        return bool({int(day) for day in self.cleaned_data.get("weekdays", "")} & WEEKEND)
+
+    def clean(self):
+        cleaned = super().clean()
+        self.clean_audience(cleaned)
+        return cleaned
+
+
 class AnnouncementAdminForm(AudienceFormMixin, forms.ModelForm):
     visible_from = MomentField(label="نمایش از", help_text=MOMENT_HELP)
     visible_until = MomentField(label="نمایش تا", help_text=MOMENT_HELP)
@@ -260,7 +304,7 @@ class OnlineEventAccessForm(forms.ModelForm):
         widget=forms.PasswordInput(render_value=False, attrs={"dir": "ltr", "autocomplete": "off", "size": 14}),
     )
 
-    #: Set by the admin: the logged-in request, and the event of a new row.
+    #: Set by the admin: the logged-in request, and the owner (event or series) of a new row.
     request = None
     parent_event = None
     #: Set by the access row's add page: the student must be in the event's audience.
@@ -290,9 +334,11 @@ class OnlineEventAccessForm(forms.ModelForm):
                 self.fields[name].widget.attrs["placeholder"] = "ثبت شده"
 
     def _event(self):
+        """The row's owner: an event, or a weekly series (Phase 2, D3)."""
+
         if self.parent_event is not None:
             return self.parent_event
-        return self.instance.event if self.instance.event_id else None
+        return self.instance.owner if self.instance.owner_id else None
 
     def clean_student(self):
         student = self.cleaned_data["student"]
@@ -306,7 +352,7 @@ class OnlineEventAccessForm(forms.ModelForm):
         if self.require_audience and event is not None and not self.instance.pk:
             if not audience.reached_enrollments(event).filter(student=student).exists():
                 raise ValidationError("این دانش‌آموز جزو مخاطبان این رویداد نیست.")
-            if OnlineEventAccess.objects.filter(event=event, student=student).exists():
+            if OnlineEventAccess.objects.of(event).filter(student=student).exists():
                 raise ValidationError("برای این دانش‌آموز در این رویداد ردیف ثبت شده است.")
         return student
 
@@ -320,8 +366,8 @@ class OnlineEventAccessForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if self.parent_event is not None and not self.instance.event_id:
-            self.instance.event = self.parent_event  # the add page: the event isn't a form field
+        if self.parent_event is not None and not self.instance.owner_id:
+            self.instance.set_owner(self.parent_event)  # the add page: the owner isn't a form field
         has_input = any(cleaned.get(name) for name in ("url", "username", "password", "access_code"))
         has_stored = any((self.instance.url_encrypted, self.instance.password_encrypted, self.instance.access_code_encrypted))
         if not has_input and not has_stored:

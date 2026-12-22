@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models import Case, IntegerField, Q, Value, When
 from django.utils import timezone
@@ -10,8 +9,8 @@ from django_jalali.db import models as jmodels
 
 from core.moments import as_datetime, to_utc, utc_now
 
-from ..validators import MAX_URL_LENGTH, clean_url, validate_https_url
 from .audience import AudienceTargets
+from .details import EventDetails
 
 #: The event's own moments, compared with the clock in queries (``core.moments``).
 MOMENT_FIELDS = ("start_at", "end_at")
@@ -78,24 +77,18 @@ class OnlineEventQuerySet(models.QuerySet):
         ).order_by("order_rank", "start_at", "pk")
 
 
-class OnlineEvent(AudienceTargets):
-    """A live class, exam or meeting on an external platform, or an in-school one announced here."""
-
-    class EventType(models.TextChoices):
-        CLASS = "class", "کلاس"
-        EXAM = "exam", "آزمون"
-        MEETING = "meeting", "جلسه"
-        OTHER = "other", "سایر"
+class OnlineEvent(EventDetails, AudienceTargets):
+    """
+    A live class, exam or meeting on an external platform, or an in-school one
+    announced here. An occurrence of an ``OnlineSeries`` is an ordinary event
+    with ``series`` and ``occurrence_date`` set (D1): everything that reads
+    events works on it unchanged.
+    """
 
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "طبق برنامه"
         CANCELLED = "cancelled", "لغو شده"
         POSTPONED = "postponed", "به تعویق افتاده"
-
-    class AccessMode(models.TextChoices):
-        SHARED = "shared", "لینک مشترک برای همه"
-        PERSONAL = "personal", "اطلاعات ورود جدا برای هر دانش‌آموز"
-        INFO = "info", "فقط اطلاع‌رسانی (بدون لینک)"
 
     class State(models.TextChoices):
         """Derived from the clock, never stored."""
@@ -104,10 +97,6 @@ class OnlineEvent(AudienceTargets):
         LIVE = "live", "در حال برگزاری"
         ENDED = "ended", "پایان یافته"
 
-    title = models.CharField(max_length=200, verbose_name="عنوان")
-    event_type = models.CharField(
-        max_length=10, choices=EventType.choices, default=EventType.CLASS, verbose_name="نوع"
-    )
     platform = models.ForeignKey(
         "online_classes.OnlinePlatform",
         on_delete=models.PROTECT,
@@ -116,15 +105,8 @@ class OnlineEvent(AudienceTargets):
         related_name="events",
         verbose_name="پلتفرم",
     )
-    subject = models.ForeignKey(
-        "school.Subject", on_delete=models.PROTECT, null=True, blank=True, related_name="+", verbose_name="درس"
-    )
-    class_subject = models.ForeignKey(
-        "school.ClassSubject", on_delete=models.PROTECT, null=True, blank=True, related_name="+", verbose_name="درس کلاس"
-    )
     start_at = jmodels.jDateTimeField(verbose_name="شروع")
     end_at = jmodels.jDateTimeField(verbose_name="پایان")
-    description = models.TextField(blank=True, verbose_name="توضیحات")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SCHEDULED, verbose_name="وضعیت")
     status_note = models.CharField(
         max_length=300,
@@ -132,42 +114,43 @@ class OnlineEvent(AudienceTargets):
         verbose_name="توضیح وضعیت",
         help_text="برای «لغو شده» و «به تعویق افتاده» لازم است و به خانواده‌ها نشان داده می‌شود.",
     )
-    access_mode = models.CharField(
-        max_length=10, choices=AccessMode.choices, default=AccessMode.SHARED, verbose_name="نحوه‌ی دسترسی"
-    )
-    join_url = models.CharField(
-        max_length=MAX_URL_LENGTH,
-        blank=True,
-        validators=[validate_https_url],
-        verbose_name="لینک ورود",
-        help_text="https. برای «لینک مشترک» لازم است؛ در حالت «جدا برای هر دانش‌آموز» برای کسانی به کار می‌رود "
-                  "که لینک خودشان را ندارند.",
-    )
-    join_lead_minutes = models.PositiveSmallIntegerField(
-        null=True,
-        blank=True,
-        validators=[MaxValueValidator(1440)],
-        verbose_name="باز شدن دکمه‌ی ورود (چند دقیقه قبل از شروع)",
-        help_text="خالی یعنی مقدار پیش‌فرض مدرسه.",
-    )
-    credentials_lead_hours = models.PositiveSmallIntegerField(
-        default=0,
-        validators=[MaxValueValidator(168)],
-        verbose_name="نمایش اطلاعات ورود از چند ساعت قبل از شروع",
-        help_text="فقط برای «جدا برای هر دانش‌آموز»، تا خانواده‌ها ورود را پیش از آزمون امتحان کنند. "
-                  "۰ یعنی همزمان با باز شدن دکمه‌ی ورود. دکمه‌ی ورود زودتر باز نمی‌شود.",
-    )
     is_active = models.BooleanField(
         default=True, verbose_name="فعال", help_text="غیرفعال یعنی کاملاً پنهان؛ برای اعلام لغو، «وضعیت» را تغییر دهید."
     )
-    created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
-        related_name="+", verbose_name="ثبت‌کننده",
+
+    # -- an occurrence of a series (D1, D2, D5)
+    series = models.ForeignKey(
+        "online_classes.OnlineSeries",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="occurrences",
+        verbose_name="سری",
     )
-    updated_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
-        related_name="+", verbose_name="آخرین ویرایش توسط",
+    occurrence_date = jmodels.jDateField(null=True, blank=True, editable=False, verbose_name="تاریخ جلسه‌ی سری")
+    detached = models.BooleanField(
+        default=False,
+        editable=False,
+        verbose_name="جدا از سری",
+        help_text="این جلسه جداگانه ویرایش شده است؛ ویرایش سری آن را تغییر نمی‌دهد.",
     )
+    status_by_hand = models.BooleanField(
+        default=False,
+        editable=False,
+        verbose_name="وضعیت با دست تعیین شده",
+        help_text="تقویم مدرسه دیگر وضعیت این جلسه را تغییر نمی‌دهد.",
+    )
+    closure = models.ForeignKey(
+        "academic_calendar.CalendarEvent",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+        verbose_name="لغو به‌خاطر تعطیلی",
+    )
+
     created_at = jmodels.jDateTimeField(auto_now_add=True, verbose_name="تاریخ ایجاد")
     updated_at = jmodels.jDateTimeField(auto_now=True, verbose_name="آخرین بروزرسانی")
 
@@ -179,6 +162,11 @@ class OnlineEvent(AudienceTargets):
         ordering = ["-start_at", "-pk"]
         constraints = [
             models.CheckConstraint(condition=Q(end_at__gt=models.F("start_at")), name="online_event_end_after_start"),
+            models.UniqueConstraint(
+                fields=["series", "occurrence_date"],
+                condition=Q(series__isnull=False),
+                name="unique_online_occurrence_per_series_date",
+            ),
         ]
         indexes = [
             models.Index(fields=["is_active", "start_at", "end_at"], name="online_event_window_idx"),
@@ -249,14 +237,8 @@ class OnlineEvent(AudienceTargets):
 
     # ------------------------------------------------------------------- rules
 
-    def clean_fields(self, exclude=None):
-        # Store the link without the invisible marks a copy from a messenger brings along.
-        if "join_url" not in (exclude or ()):
-            self.join_url = clean_url(self.join_url)
-        super().clean_fields(exclude)
-
     def clean(self):
-        errors = {}
+        errors = self.details_errors()
 
         if self.start_at and self.end_at and self.end <= self.start:
             errors["end_at"] = "پایان باید بعد از شروع باشد."
@@ -264,34 +246,12 @@ class OnlineEvent(AudienceTargets):
         if not self.is_scheduled and not self.status_note.strip():
             errors["status_note"] = "برای لغو یا تعویق، یک توضیح کوتاه برای خانواده‌ها بنویسید."
 
-        if self.access_mode == self.AccessMode.INFO:
-            if self.join_url:
-                errors["join_url"] = "رویداد «فقط اطلاع‌رسانی» لینک ندارد."
-        elif self.platform_id is None:
-            errors["platform"] = "پلتفرم را انتخاب کنید؛ فقط رویداد «فقط اطلاع‌رسانی» می‌تواند بدون پلتفرم باشد."
-
-        if self.access_mode == self.AccessMode.SHARED and not self.join_url:
-            errors["join_url"] = "برای «لینک مشترک»، لینک ورود لازم است."
-
-        if self.join_url and self.platform_id and "join_url" not in errors:
-            try:
-                validate_https_url(self.join_url, self.platform.allowed_domains)
-            except ValidationError as error:
-                errors["join_url"] = error.messages
-
-        if self.credentials_lead_hours and self.access_mode != self.AccessMode.PERSONAL:
-            errors["credentials_lead_hours"] = "این گزینه فقط برای «جدا برای هر دانش‌آموز» است."
-
-        if self.class_subject_id and self.subject_id and self.class_subject.subject_id != self.subject_id:
-            errors["subject"] = "این درس با «درس کلاس» انتخاب‌شده یکی نیست."
-
         if errors:
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         for name in MOMENT_FIELDS:
             setattr(self, name, to_utc(getattr(self, name)))
-        if self.class_subject_id and not self.subject_id:
-            self.subject_id = self.class_subject.subject_id
+        self.fill_subject()
         super().save(*args, **kwargs)
 

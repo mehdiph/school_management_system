@@ -45,7 +45,7 @@ def dismiss(announcement, student_profile):
 def missing_access(event):
     """The current enrolments of a personal-mode event's audience with no access row."""
 
-    have = OnlineEventAccess.objects.filter(event=event).values_list("student_id", flat=True)
+    have = OnlineEventAccess.objects.applying_to(event).values_list("student_id", flat=True)
     return audience.reached_enrollments(event).exclude(student__in=have)
 
 
@@ -58,6 +58,16 @@ def clear_access_rows(events):
     return deleted
 
 
+def clear_series_access_rows(series_list):
+    """Deletes the rows of series whose last occurrence has ended (D3); occurrences' own rows are left. Returns how many went."""
+
+    from .series import has_ended
+
+    ended = [item.pk for item in series_list if has_ended(item)]
+    deleted, _ = OnlineEventAccess.objects.filter(series__in=ended).delete()
+    return deleted
+
+
 @transaction.atomic
 def save_access_import(plan, user=None):
     """
@@ -66,17 +76,19 @@ def save_access_import(plan, user=None):
     is stored: a file of corrected passwords can't wipe links (D18).
     """
 
-    OnlineEvent.objects.select_for_update().get(pk=plan.event.pk)
+    owner = plan.event  # an event or a series (Phase 2, D3)
+    type(owner).objects.select_for_update().get(pk=owner.pk)
     existing = {
         row.student_id: row
-        for row in OnlineEventAccess.objects.select_for_update().filter(event=plan.event)
+        for row in OnlineEventAccess.objects.select_for_update().of(owner)
     }
 
     created = updated = 0
     for item in plan.rows_to_save:
         row = existing.get(item.student.pk)
         if row is None:
-            row = OnlineEventAccess(event=plan.event, student=item.student)
+            row = OnlineEventAccess(student=item.student)
+            row.set_owner(owner)
             created += 1
         else:
             updated += 1

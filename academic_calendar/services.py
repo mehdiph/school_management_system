@@ -696,6 +696,12 @@ def sync_cancelled_sessions(start, end, event=None, class_subjects=None, academi
             result.removed = len(removable)
             result.kept = len(stale) - len(removable)
 
+        if class_subject_ids is None:
+            # Closures may have changed: let other apps follow them, in this transaction.
+            from .signals import closures_synced
+
+            closures_synced.send(sender=CalendarEvent, start=start, end=end, academic_year=academic_year)
+
     return result
 
 

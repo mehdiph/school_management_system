@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% load static jalali_tags %}
+{% load static jalali_tags admin_urls %}
 
 {% block extrastyle %}
   {{ block.super }}
@@ -11,8 +11,8 @@
 {% block breadcrumbs %}
 <div class="breadcrumbs">
   <a href="{% url 'admin:index' %}">خانه</a>
-  &rsaquo; <a href="{% url 'admin:online_classes_onlineevent_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
-  &rsaquo; <a href="{% url 'admin:online_classes_onlineevent_change' event.pk %}">{{ event.title }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{{ change_url }}">{{ event.title }}</a>
   &rsaquo; ورود از اکسل
 </div>
 {% endblock %}
@@ -84,7 +84,7 @@
     <form method="post" class="submit-row">
       {% csrf_token %}
       <input type="submit" name="confirm" class="default" value="تأیید و ثبت همه">
-      <a href="{% url 'admin:online_classes_onlineevent_access_import' event.pk %}" class="button cancel-link">انصراف</a>
+      <a href="{{ import_url }}" class="button cancel-link">انصراف</a>
     </form>
     {% endif %}
     <hr>
@@ -106,7 +106,7 @@
 
   <div class="module calendar-admin__guide">
     <h2>راهنمای فایل</h2>
-    <p><a href="{% url 'admin:online_classes_onlineevent_access_template' event.pk %}">دانلود قالب اکسل همین رویداد</a> (مخاطبان این رویداد در آن آمده‌اند).</p>
+    <p><a href="{{ template_url }}">دانلود قالب اکسل همین {{ opts.verbose_name }}</a> (مخاطبان این رویداد در آن آمده‌اند).</p>
     <p>ستون‌ها به همین ترتیب: {{ columns|join:"، " }}.</p>
     <ul>
       <li>هر دانش‌آموز با کد دانش‌آموزی یا کد ملی شناخته می‌شود.</li>

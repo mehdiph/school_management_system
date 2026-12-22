@@ -13,13 +13,21 @@ import threading
 
 from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_save
-from django.dispatch import receiver
+from django.dispatch import Signal, receiver
 
 from scheduling.models import ClassSchedule
 from scheduling.models.bell import Bell
 from school.models import ClassSubject, SchoolClass
 
 _pending = threading.local()
+
+#: Sent by ``services.sync_cancelled_sessions`` once the holiday sessions of
+#: ``start``..``end`` (Gregorian dates, both inclusive) match the active
+#: closures, inside the sync's transaction, whenever closures may have changed
+#: (not for a timetable-only re-sync). Arguments: ``start``, ``end`` and
+#: ``academic_year`` (or ``None``). Other apps follow closures through it, so
+#: this app never imports them (online classes: ADR-028).
+closures_synced = Signal()
 
 
 def resync_later(class_subject_ids):

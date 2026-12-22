@@ -4,6 +4,7 @@ from .audience import AudienceTargets
 from .event import OnlineEvent
 from .group import StudentGroup
 from .platform import OnlinePlatform
+from .series import OnlineSeries
 
 __all__ = [
     "Announcement",
@@ -12,5 +13,6 @@ __all__ = [
     "OnlineEvent",
     "OnlineEventAccess",
     "OnlinePlatform",
+    "OnlineSeries",
     "StudentGroup",
 ]

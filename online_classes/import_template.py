@@ -62,7 +62,7 @@ def build_template(event):
     guide.sheet_view.rightToLeft = True
     guide.column_dimensions["A"].width = 100
     notes = [
-        f"رویداد: {event.title}",
+        f"{event._meta.verbose_name}: {event.title}",
         "هر دانش‌آموز با کد دانش‌آموزی یا کد ملی شناخته می‌شود؛ «نام دانش‌آموز» فقط برای راهنمایی شماست.",
         "ردیفی که لینک، نام کاربری، رمز، کد و توضیحش خالی باشد نادیده گرفته می‌شود.",
         "در ارسال دوباره، خانه‌ی خالی مقدار ثبت‌شده را تغییر نمی‌دهد.",

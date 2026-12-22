@@ -1,6 +1,6 @@
 """Factories for the online classes tests; not named ``test*.py``, so the runner treats it as a plain module."""
 
-from datetime import timedelta
+from datetime import time, timedelta
 
 import jdatetime
 from django.test import override_settings
@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.testing import make_academic_year, make_branch, make_enrollment, make_grade, make_school_class, make_student
 
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, StudentGroup
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
 
 #: Tuesday 12 Aban 1405, 10:00 in Tehran. Tests mock the clock to this.
 NOW = timezone.make_aware(timezone.datetime(2026, 11, 3, 10, 0))
@@ -50,6 +50,30 @@ def set_targets(item, targets):
         getattr(item, name).set(values)
 
 
+def make_series(year, targets=None, **fields):
+    """
+    A weekly shared-link class on Saturdays and Mondays, 16:00–17:00, from
+    1405/08/10 to 1405/08/30 (``NOW`` is Tuesday 1405/08/12 10:00), whole school
+    unless ``targets`` says otherwise. Occurrences are made by
+    ``online_classes.series.sync_series``, not here.
+    """
+
+    fields.setdefault("title", "کلاس هفتگی ریاضی")
+    fields.setdefault("weekdays", "02")
+    fields.setdefault("start_time", time(16, 0))
+    fields.setdefault("end_time", time(17, 0))
+    fields.setdefault("start_date", jdatetime.date(1405, 8, 10))
+    fields.setdefault("end_date", jdatetime.date(1405, 8, 30))
+    if fields.get("access_mode", OnlineEvent.AccessMode.SHARED) != OnlineEvent.AccessMode.INFO:
+        fields.setdefault("platform", make_platform())
+    if fields.get("access_mode", OnlineEvent.AccessMode.SHARED) == OnlineEvent.AccessMode.SHARED:
+        fields.setdefault("join_url", "https://example.com/weekly")
+    fields.setdefault("is_whole_school", targets is None)
+    series = OnlineSeries.objects.create(academic_year=year, **fields)
+    set_targets(series, targets)
+    return series
+
+
 def make_group(branch, year, members=(), **fields):
     fields.setdefault("name", f"گروه {StudentGroup.objects.count() + 1}")
     group = StudentGroup.objects.create(branch=branch, academic_year=year, **fields)
@@ -58,7 +82,10 @@ def make_group(branch, year, members=(), **fields):
 
 
 def make_access(event, student, *, url="", password="", access_code="", **fields):
-    row = OnlineEventAccess(event=event, student=student, **fields)
+    """A personal row of ``event``: an ``OnlineEvent``, or an ``OnlineSeries`` for a series row."""
+
+    row = OnlineEventAccess(student=student, **fields)
+    row.set_owner(event)
     row.set_secrets(url=url, password=password, access_code=access_code)
     row.save()
     return row
