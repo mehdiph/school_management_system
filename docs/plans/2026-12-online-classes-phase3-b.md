@@ -1,7 +1,7 @@
 # Report: online classes Phase 3, Part B (student calendar, director filters)
 
-**Status:** built on `feature/online-phase3-b` (from `main` at `2a69a53`), committed and pushed. **Not merged, not deployed;
-waiting for review.** Plan: `docs/plans/2026-12-online-classes-phase3-plan.md` (D11–D14, §3). Nothing in the code
+**Status:** built on `feature/online-phase3-b` (from `main` at `2a69a53`), reviewed and approved, **merged into `main`
+(`--no-ff`, `d2f2b18`) and pushed on 2026-12-23. Not deployed by this work;** see §9. Plan: `docs/plans/2026-12-online-classes-phase3-plan.md` (D11–D14, §3). Nothing in the code
 contradicted a decision, and **no migration was needed**.
 
 ## 1. Summary and reasoning
@@ -63,8 +63,9 @@ D11–D14 as approved. Settled while building:
 | --- | --- |
 | Affected apps before each commit, SQLite | OK |
 | Full suite at `3050dcb`, PostgreSQL (six parts side by side, each with its own test database) | **1696 OK** (780 + 592 + 49 + 119 + 102 + 54) in 9 minutes; 1664 on `main`, plus the 32 new |
+| Full suite at `6e62a3e`, PostgreSQL (reported by the reviewer; the merge has the same files) | 1696 OK; `makemigrations --check` clean |
 
-Only documents changed after that run.
+Only documents changed between the two runs.
 
 | Asked for | Held by |
 | --- | --- |
