@@ -1,7 +1,7 @@
 # Report: online classes Phase 3, Part A (recordings, «کارنامه», the archive, retention)
 
-**Status:** built on `feature/online-phase3-a` (from `main` at `6061e67`), committed and pushed. **Not merged, not deployed;
-waiting for review.** Phase 2 must be deployed before this is merged (§9). Plan:
+**Status:** built on `feature/online-phase3-a` (from `main` at `6061e67`), reviewed and approved, **merged into `main`
+(`--no-ff`, `2ddc9aa`) and pushed on 2026-12-23. Not deployed by this work;** see §9 for the deploy order. Plan:
 `docs/plans/2026-12-online-classes-phase3-plan.md` (approved 2026-12-23, D1–D14 with two clarifications).
 
 ## 1. Summary and reasoning
@@ -89,8 +89,9 @@ panels' access matrix walks the new pages too.
 | --- | --- |
 | Affected apps after each step, SQLite | OK before every commit |
 | Full suite at `4504020`, PostgreSQL (six parts side by side, each with its own test database) | **1664 OK** (753 + 592 + 49 + 118 + 102 + 50) in 9 minutes; 1585 on `main`, plus the 79 new |
+| Full suite at `210b203`, PostgreSQL (run by the reviewer; the merge has the same files) | 1664 OK |
 
-Only documents changed after that run.
+Only documents changed between the two runs.
 
 **What they hold:** the audience and year rules of the archive and of each link's URL; the last day at midnight in Tehran;
 a student who changed class; that no page contains an outside address; every D3 role and forged ids; that a link never
@@ -110,8 +111,9 @@ report with the sentence, and the admin's rows. No sideways scroll.
 
 ## 9. Open questions and manual actions
 
-- **Deploy Phase 2 before merging this branch.** Its checklist pulls `main` and stops at any migration other than
-  0003–0008; merging adds 0009 and 0010.
+- **If Phase 2 isn't deployed yet,** its checklist no longer fits `main`: it stops at any migration other than 0003–0008,
+  and `main` now has 0009 and 0010 too. Either deploy commit `f35503a` (the end of Phase 2) with that checklist and this
+  part later, or deploy both together with the checklist extended to 0003–0010.
 - **At this part's deploy:** back up, migrate (0009, 0010), `collectstatic` (`online.css`, `manage.css`), restart.
 - **The clearing does not start by itself.** Run the dry run first and read the counts. Rows older than 30 days, from Phase 1
   on, are all cleared by the first `--apply`. Then decide whether to put it in cron
