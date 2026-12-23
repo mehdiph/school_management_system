@@ -146,6 +146,20 @@ class ClosureTests(CalendarTestCase):
             [d.togregorian() for d in (SUNDAY, J(1405, 7, 13), J(1405, 7, 14), J(1405, 7, 15), SATURDAY)],
         )
 
+    def test_partial_event_for(self):
+        partly = self.event(SUNDAY, THURSDAY, branches=[self.branch], bells=[self.bell_2, self.bell_3])
+        closures = services.Closures.between(SUNDAY, SATURDAY, academic_year=self.year)
+
+        self.assertEqual(closures.partial_event_for(SUNDAY, self.school_class), partly)
+        self.assertIsNone(closures.partial_event_for(SUNDAY, make_school_class(make_branch(), self.grade, self.year)))
+        self.assertIsNone(closures.partial_event_for(THURSDAY, self.school_class))
+        self.assertIsNone(closures.partial_event_for(SATURDAY, self.school_class))
+
+        self.event(SUNDAY)
+        closures = services.Closures.between(SUNDAY, SATURDAY, academic_year=self.year)
+        self.assertIsNone(closures.partial_event_for(SUNDAY, self.school_class), 'the whole day is closed')
+        self.assertEqual(closures.partial_event_for(J(1405, 7, 13), self.school_class), partly)
+
     def test_get_events_filters_scope(self):
         mine = self.event(SUNDAY, branches=[self.branch])
         everyone = self.event(SUNDAY)

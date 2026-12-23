@@ -261,6 +261,20 @@ class Closures:
     def is_closed(self, value, school_class, bell=None):
         return self.event_for(value, school_class, bell) is not None
 
+    def partial_event_for(self, value, school_class):
+        """
+        The event closing only some bells of ``school_class`` on ``value``, or
+        None -- also when the whole day is closed (``event_for``).
+        """
+
+        day = to_gregorian(value)
+        if self.is_closed(day, school_class):
+            return None
+        for scope in self._scopes_on(day):
+            if any(scope.covers(day, school_class, bell_id) for bell_id in scope.bell_ids):
+                return scope.event
+        return None
+
     def events(self, start, end):
         """The loaded events with at least one day in ``start``..``end``, by start date."""
 
