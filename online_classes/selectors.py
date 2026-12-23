@@ -7,18 +7,24 @@ it may be shown, so it can't reach a template too early (D11, D12).
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
+import jdatetime
 from django.conf import settings
-from django.db.models import Q
+from django.core.paginator import Paginator
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.utils import timezone
+from django.utils.http import urlencode
 
 from core.templatetags.jalali_tags import fa_digits, format_jalali
+from core.moments import as_datetime, to_utc
 from school.colors import is_hex_color, safe_hex
+from school.models import Subject
 from student.selectors import current_enrollment
 
 from . import audience, changes, crypto
-from .models import Announcement, OnlineEvent, OnlineEventAccess
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlineEventLink
 from .models.event import Tab
 from .validators import safe_https_url
 
@@ -70,6 +76,8 @@ class EventCard:
     #: «جدید», or what «تغییر کرد» since the student last saw it (Phase 2, D10); never on an ended card.
     is_new: bool = False
     changed: list = field(default_factory=list)
+    #: Recordings and «کارنامه» of a held event, expired ones left out (Phase 3, §1).
+    links: list = field(default_factory=list)
 
     @property
     def state(self):
@@ -244,6 +252,18 @@ def _attach_access(card, row):
         card.test_url = url
 
 
+def _attach_links(cards):
+    """
+    The links of the cards whose event was held: one query, or none. Their
+    outside addresses stay out of the page: a card leads to ``link_target``.
+    """
+
+    held = {card.event.pk: card for card in cards if card.event.takes_links_at(card.now)}
+    if held:
+        for link in OnlineEventLink.objects.not_expired().filter(event__in=held).defer("url").order_by("pk"):
+            held[link.event_id].links.append(link)
+
+
 def _cards(events, enrollment, now):
     cards = [EventCard(event=event, now=now) for event in events]
     for card in cards:
@@ -259,7 +279,7 @@ def _cards(events, enrollment, now):
         if series_ids:
             owners |= Q(series__in=series_ids)
         own, by_series = {}, {}
-        for row in OnlineEventAccess.objects.filter(owners, student_id=enrollment.student_id):
+        for row in OnlineEventAccess.objects.live().filter(owners, student_id=enrollment.student_id):
             if row.event_id:
                 own[row.event_id] = row
             else:
@@ -272,11 +292,12 @@ def _cards(events, enrollment, now):
     for card in cards:
         if card.event.access_mode == OnlineEvent.AccessMode.SHARED and card.event.can_join_at(now):
             card.join_url = safe_https_url(card.event.join_url)
+    _attach_links(cards)
     return cards
 
 
 def event_cards(enrollment, tab):
-    """The cards of one tab of ``/student/online/``: two queries at most."""
+    """The cards of one tab of ``/student/online/``: three queries at most."""
 
     now = timezone.now()
     events = changes.marks(audience.visible_to(_events().in_tab(tab).in_order(tab), enrollment), enrollment.student_id)
@@ -356,6 +377,135 @@ def join_target(student_profile, pk, test=False):
         else:
             target.refusal = f"زمان ورود به این {noun} هنوز نرسیده است."
     return target
+
+
+# ----------------------------------------------------------------------
+# The archive (Phase 3, §1)
+# ----------------------------------------------------------------------
+
+ARCHIVE_PER_PAGE = 20
+
+
+def _midnight(day):
+    """The start of a Jalali or Gregorian ``day`` in Tehran."""
+
+    day = as_datetime(day)
+    return timezone.make_aware(datetime(day.year, day.month, day.day))
+
+
+def archive_start(enrollment, now):
+    """
+    How far back a student may look (D5): the start of their current academic
+    year, or ``ONLINE_PAST_DAYS`` ago if that is earlier. The audience rule has
+    no year, so without this an old event for a whole grade would open for this
+    year's students. The archive page and ``link_target`` both use it.
+    """
+
+    return min(_midnight(enrollment.school_class.year.start_date), now - timedelta(days=settings.ONLINE_PAST_DAYS))
+
+
+def archived_events(enrollment, now):
+    """The ended events a current enrolment may still look at."""
+
+    return audience.visible_to(_events().ended_since(archive_start(enrollment, now)), enrollment)
+
+
+@dataclass
+class LinkTarget:
+    """Where a recording or «کارنامه» leads: the address, or why it doesn't open."""
+
+    url: str = ""
+    refusal: str = ""
+
+
+def link_target(student_profile, pk):
+    """``Http404`` unless the student may look at the link's event and it was held; an expired one says so."""
+
+    enrollment = current_enrollment(student_profile)
+    if enrollment is None:
+        raise Http404
+    held = archived_events(enrollment, timezone.now()).filter(status=OnlineEvent.Status.SCHEDULED)
+    link = OnlineEventLink.objects.filter(pk=pk, event__in=held.order_by().values("pk")).first()
+    if link is None:
+        raise Http404
+    if link.is_expired:
+        return LinkTarget(refusal="مهلت دیدن این ضبط تمام شده است.")
+    url = safe_https_url(link.url)
+    return LinkTarget(url=url, refusal="" if url else "این لینک باز نشد؛ با مدرسه تماس بگیرید.")
+
+
+def _next_month(day):
+    return jdatetime.date(day.year + day.month // 12, day.month % 12 + 1, 1)
+
+
+def _archive_months(first, now):
+    """``[("1405-08", "آبان ۱۴۰۵")]`` from ``first`` to this month, newest first."""
+
+    day = jdatetime.date.fromgregorian(date=timezone.localtime(first).date()).replace(day=1)
+    last = jdatetime.date.fromgregorian(date=timezone.localtime(now).date())
+    months = []
+    while day <= last:
+        months.append((f"{day.year}-{day.month:02}", fa_digits(f"{jdatetime.date.j_months_fa[day.month - 1]} {day.year}")))
+        day = _next_month(day)
+    return months[::-1]
+
+
+def archive_page(student_profile, params):
+    """
+    ``/student/online/archive/``: what the student may look at, newest first,
+    by ``subject``, ``month`` and ``linked``; an unknown value is ignored. Five
+    queries at most (enrolment, subjects, count, events, links). No access row
+    is read: an ended event shows none.
+    """
+
+    enrollment = current_enrollment(student_profile)
+    if enrollment is None:
+        return {"has_enrollment": False, "tab": "archive", "tabs": Tab.choices, "cards": []}
+    now = timezone.now()
+    events = archived_events(enrollment, now)
+    subjects = list(Subject.objects.filter(pk__in=events.order_by().values("subject")).order_by("name", "pk"))
+    months = _archive_months(archive_start(enrollment, now), now)
+
+    filters = {}
+    subject = params.get("subject", "")
+    if subject in {str(item.pk) for item in subjects}:
+        filters["subject"] = subject
+        events = events.filter(subject=subject)
+    month = params.get("month", "")
+    if month in dict(months):
+        filters["month"] = month
+        first = jdatetime.date(int(month[:4]), int(month[5:]), 1)
+        events = events.filter(
+            start_at__gte=to_utc(_midnight(first)),
+            start_at__lt=to_utc(_midnight(_next_month(first))),
+        )
+    if params.get("linked") == "1":
+        filters["linked"] = "1"
+        events = events.filter(
+            Exists(OnlineEventLink.objects.not_expired().filter(event=OuterRef("pk"))),
+            status=OnlineEvent.Status.SCHEDULED,
+        )
+
+    page = Paginator(events.in_order(Tab.PAST), ARCHIVE_PER_PAGE).get_page(params.get("page"))
+    cards = [EventCard(event=event, now=now) for event in page]
+    _attach_links(cards)
+
+    def page_url(number):
+        return "?" + urlencode({**filters, "page": number})
+
+    return {
+        "has_enrollment": True,
+        "tab": "archive",
+        "tabs": Tab.choices,
+        "cards": cards,
+        "page": page,
+        "previous_url": page_url(page.previous_page_number()) if page.has_previous() else "",
+        "next_url": page_url(page.next_page_number()) if page.has_next() else "",
+        "subjects": subjects,
+        "months": months,
+        "filters": filters,
+        "year": enrollment.school_class.year,
+    }
 
 
 def refresh_seconds(cards):

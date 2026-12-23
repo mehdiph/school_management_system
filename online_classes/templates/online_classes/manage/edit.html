@@ -4,7 +4,7 @@
 
 {% block heading_title %}{% if item %}{{ item.title }}{% else %}{{ kind.new }}{% endif %}{% endblock %}
 {% block heading %}{% if item %}{{ item.title }}{% else %}{{ kind.new }}{% endif %}{% endblock %}
-{% block head_actions %}{% if item %}<a class="{{ ui.btn }}" href="{{ students_url }}">دانش‌آموزان و گزارش</a> {% endif %}<a class="{{ ui.btn }}" href="{{ list_url }}">بازگشت به فهرست</a>{% endblock %}
+{% block head_actions %}{% if item %}<a class="{{ ui.btn }}" href="{{ students_url }}">دانش‌آموزان و گزارش</a> {% endif %}{% if links_url %}<a class="{{ ui.btn }}" href="{{ links_url }}">ضبط و کارنامه</a> {% endif %}<a class="{{ ui.btn }}" href="{{ list_url }}">بازگشت به فهرست</a>{% endblock %}
 
 {% block page %}
 <form method="post" class="om-form" novalidate>

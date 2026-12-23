@@ -18,7 +18,7 @@ from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 from core.spreadsheet import normalize
-from core.templatetags.jalali_tags import fa_digits, jalali_datetime
+from core.templatetags.jalali_tags import fa_digits, jalali_date, jalali_datetime
 
 from . import audience
 from .import_template import write_text_cell
@@ -76,8 +76,10 @@ def announcement_tracking(announcement):
 
 
 def stored_summary(row):
-    """What an access row holds, by name only («لینک، رمز»), never a value."""
+    """What an access row holds, by name only («لینک، رمز»), never a value; a cleared one says when it was."""
 
+    if row.is_cleared:
+        return f"داشت؛ در {jalali_date(row.cleared_at)} پاک شد"
     names = [
         ("لینک", row.url_encrypted),
         ("نام کاربری", row.username),

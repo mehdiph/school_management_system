@@ -764,6 +764,36 @@ Only admins could schedule online classes. The code behind the admin is scoped b
 
 ---
 
+# ADR-030: Recordings and Results Belong to a Held Event and Follow Its Audience; Personal Access Data Is Emptied After a Set Time
+
+## Context
+
+After a class families want the recording, and after an exam the results. Weekly classes are made by admins, but the teacher has the recording. Personal passwords and links were kept until someone deleted them, and a rule in the database forbade an empty row. The audience rule starts from the current enrolment and knows no year, which didn't matter while past events disappeared after 14 days.
+
+## Decision
+
+**A table of their own.** `OnlineEventLink` is not part of the event, so nothing that copies, syncs, detaches or logs an event can touch a link. Only a scheduled event that has ended takes one.
+
+**One link for the whole audience, and whoever adds it must answer for all of it.** Whoever may change the event manages its links. A teacher who didn't make it may add one only if every class it reaches is one where they teach its subject. Rejected: links limited to some of an event's classes, which is a second audience inside the first.
+
+**The audience rule stays the only one; the archive adds a year.** Access uses the student's current class, also for past events. The archive page and the link's own URL start at the current academic year. Rejected: remembering past classes.
+
+**The outside address is in no page.** Links open through our URL, which checks the audience, the year, the event's status and the last day. Opening one isn't recorded: nobody needs it, and these are children.
+
+**Personal data is emptied, not deleted.** `ONLINE_ACCESS_RETENTION_DAYS` (30) after the end, `clear_online_access` empties a row, username and note included, and sets `cleared_at`. The row still proves the student had a way in. A cleared row counts as no row everywhere except in the report of an event that is over.
+
+**An active postponed event has not ended,** whatever its stored time says; a cancelled or inactive one has, once its time has passed. A series has ended after its last occurrence.
+
+## Consequences
+
+* A student who changes class loses the old class's recordings and gets the new class's.
+* A recording for a class shared by two teachers is added by an admin or by the event's author.
+* The retention runs only if the school runs it; earlier database backups keep the old data until they are deleted.
+* Migration 0010 can't be reversed while cleared rows exist, and cleared data can't be brought back.
+* Parents can be added to the audience later: the student functions take a student's profile, not the logged-in user.
+
+---
+
 # Future Architectural Directions
 
 Planned modules:

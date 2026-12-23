@@ -13,9 +13,9 @@ from urllib.parse import urlsplit
 
 from django.contrib import admin, messages
 from django.contrib.admin import helpers
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import CharField, Count, OuterRef, Q, Subquery, Value
+from django.db.models import CharField, Count, Exists, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Concat
 from django.forms import BaseInlineFormSet, CheckboxSelectMultiple
 from django.http import Http404, HttpResponseRedirect
@@ -39,12 +39,15 @@ from student.models.student_profile import StudentProfile
 from . import audience, changes, crypto, importer, reports, series as series_sync, services
 from .pickers import URL_NAME as STUDENT_AUTOCOMPLETE, StudentAutocompleteView, StudentPicker, StudentsPicker
 from .forms import (
-    AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm, OnlineSeriesAdminForm,
+    AnnouncementAdminForm, EventLinkForm, OnlineEventAccessForm, OnlineEventAdminForm, OnlineSeriesAdminForm,
     StudentGroupAdminForm,
 )
 from .import_template import build_template
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
+from .models import (
+    Announcement, OnlineEvent, OnlineEventAccess, OnlineEventLink, OnlinePlatform, OnlineSeries, StudentGroup,
+)
 from .models.access import owner_field
+from .models.link import ONE_RESULTS
 from .models.open import OPEN_REPORT_PERMISSION
 
 MASK = importer.MASK
@@ -590,7 +593,7 @@ class OnlineEventAccessAdmin(StampsMixin, AccessFormMixin, admin.ModelAdmin):
     form = OnlineEventAccessForm
     list_display = (
         "student_name", "owner_label", "masked_url", "username", "masked_password", "masked_code",
-        "updated_by", "updated_jalali", "reveal_link",
+        "cleared_jalali", "updated_by", "updated_jalali", "reveal_link",
     )
     list_select_related = ("student__user", "event", "series", "updated_by")
     search_fields = (
@@ -598,8 +601,11 @@ class OnlineEventAccessAdmin(StampsMixin, AccessFormMixin, admin.ModelAdmin):
         "student__user__national_code", "event__title", "series__title",
     )
     autocomplete_fields = ("student",)
-    readonly_fields = ("owner_label", "updated_by", "updated_jalali")
-    fields = ("owner_label", "student", "url", "username", "password", "access_code", "note", "updated_by", "updated_jalali")
+    readonly_fields = ("owner_label", "cleared_jalali", "updated_by", "updated_jalali")
+    fields = (
+        "owner_label", "student", "url", "username", "password", "access_code", "note", "cleared_jalali",
+        "updated_by", "updated_jalali",
+    )
 
     #: ``?event=`` or ``?series=`` on the add page: the owner's model (Phase 2, D3).
     OWNERS = {"event": OnlineEvent, "series": OnlineSeries}
@@ -725,6 +731,10 @@ class OnlineEventAccessAdmin(StampsMixin, AccessFormMixin, admin.ModelAdmin):
             return f"سری: {obj.series}"
         return obj.event
 
+    @admin.display(description="پاک‌شده در", ordering="cleared_at")
+    def cleared_jalali(self, obj):
+        return jalali_datetime(obj.cleared_at) if obj.is_cleared else "—"
+
     @admin.display(description="لینک")
     def masked_url(self, obj):
         return _mask(obj.url_encrypted)
@@ -848,6 +858,53 @@ class AccessImportMixin:
 
 
 # ----------------------------------------------------------------------
+# Recordings and «کارنامه» (Phase 3, §1)
+# ----------------------------------------------------------------------
+
+class EventLinkFormSet(BaseInlineFormSet):
+    """Two new «کارنامه» rows in one save; each row alone is checked by the model's constraint."""
+
+    def clean(self):
+        super().clean()
+        remaining = [
+            form for form in self.forms
+            if form.instance.url and form.instance.is_results and not self._should_delete_form(form)
+        ]
+        if len(remaining) > 1:
+            raise ValidationError(ONE_RESULTS)
+
+
+class EventLinkInline(admin.StackedInline):
+    """
+    Rows on an ended event's page. They follow the right to change the event
+    and are no field of its form, so one never detaches an occurrence (D1).
+    """
+
+    model = OnlineEventLink
+    form = EventLinkForm
+    formset = EventLinkFormSet
+    extra = 1
+    fields = ("kind", "title", "url", "available_until")
+    verbose_name = "ضبط یا کارنامه"
+    verbose_name_plural = "ضبط و کارنامه (برای همه‌ی مخاطبان یکی است)"
+
+    def _may_change_event(self, request, obj):
+        return self.admin_site.get_model_admin(OnlineEvent).has_change_permission(request, obj)
+
+    def has_view_permission(self, request, obj=None):
+        return self._may_change_event(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return self._may_change_event(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._may_change_event(request, obj)
+
+    def has_add_permission(self, request, obj=None):
+        return self._may_change_event(request, obj) and (obj is None or obj.takes_links_at(timezone.now()))
+
+
+# ----------------------------------------------------------------------
 # Events
 # ----------------------------------------------------------------------
 
@@ -896,13 +953,16 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
         ("ثبت", {"fields": ("created_by", "created_jalali", "updated_by", "updated_jalali")}),
     )
 
-    inlines = (OnlineEventAccessInline,)
+    inlines = (EventLinkInline, OnlineEventAccessInline)
 
     def get_queryset(self, request):
         return (
             super().get_queryset(request)
             .prefetch_related(*AUDIENCE_PREFETCH)
-            .annotate(rows=Count("access_rows", distinct=True))
+            .annotate(
+                rows=Count("access_rows", filter=Q(access_rows__cleared_at__isnull=True), distinct=True),
+                has_links=Exists(OnlineEventLink.objects.filter(event=OuterRef("pk"))),
+            )
         )
 
     def has_delete_permission(self, request, obj=None):
@@ -910,9 +970,20 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
         return False
 
     def get_inline_instances(self, request, obj=None):
-        if obj is None or obj.access_mode != OnlineEvent.AccessMode.PERSONAL:
+        if obj is None:
             return []
-        return super().get_inline_instances(request, obj)
+        shown = {
+            OnlineEventAccessInline: obj.access_mode == OnlineEvent.AccessMode.PERSONAL,
+            EventLinkInline: self._shows_links(request, obj),
+        }
+        return [inline for inline in super().get_inline_instances(request, obj) if shown[type(inline)]]
+
+    def _shows_links(self, request, obj):
+        """On an event that takes links or still has some; a page opened before the end posts none, and still saves."""
+
+        if request.method == "POST" and "links-TOTAL_FORMS" not in request.POST:
+            return False
+        return obj.takes_links_at(timezone.now()) or getattr(obj, "has_links", False)
 
     def report_event(self, obj):
         return obj if obj.access_mode == OnlineEvent.AccessMode.PERSONAL else None
@@ -957,8 +1028,11 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
         self.message_user(request, "اطلاعیه‌ی فوری برای مخاطبان این رویداد ساخته شد و تا پایان رویداد نمایش داده می‌شود.", messages.SUCCESS)
 
     def save_formset(self, request, form, formset, change):
-        """New or changed personal rows go into the change log, for that student only (D9)."""
+        """New or changed personal rows go into the change log, for that student only (D9); links never do."""
 
+        if formset.model is OnlineEventLink:
+            self._save_links(request, formset)
+            return
         changed = [
             item for item in formset.forms
             if item.has_changed() and not formset._should_delete_form(item) and getattr(item, "changes_way_in", False)
@@ -968,6 +1042,12 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
         for item in changed:
             if item.instance.pk:
                 changes.record_access(item.instance, user=request.user)
+
+    def _save_links(self, request, formset):
+        for link in formset.save(commit=False):
+            services.save_item(link, request.user)
+        for link in formset.deleted_objects:
+            link.delete()
 
     @admin.display(description="سری")
     def series_info(self, obj):
@@ -1044,7 +1124,7 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
                 raise PermissionDenied
 
         now = timezone.now()
-        ended = [event for event in events if event.state_at(now) == OnlineEvent.State.ENDED]
+        ended = [event for event in events if event.has_ended_at(now)]
         if "confirm" in request.POST:
             deleted = services.clear_access_rows(ended)
             self.message_user(request, f"{fa_digits(deleted)} ردیف دسترسی شخصی حذف شد.", messages.SUCCESS)

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import wraps
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.http import Http404
@@ -21,9 +22,10 @@ from django.views.decorators.http import require_GET, require_POST
 
 from . import audience, changes, importer, permissions, reports, services
 from .import_template import build_template
-from .manage_forms import AccessForm, AnnouncementForm, EventForm
-from .models import Announcement, OnlineEvent, OnlineEventAccess
+from .manage_forms import AccessForm, AnnouncementForm, EventForm, LinkForm
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlineEventLink
 from .models.event import Tab
+from .models.link import SHARED_LINK_WARNING
 
 ITEMS_PER_PAGE = 20
 #: A longer posted id can't be a row's, and SQLite refuses to compare it.
@@ -141,6 +143,7 @@ def item_edit(request, kind, pk=None):
     return _render(request, "edit", {
         "kind": kind, "section": kind.key, "form": form, "item": item, "list_url": kind.url("s"),
         "students_url": kind.url("_students", item.pk) if item else "",
+        "links_url": kind.url("_links", item.pk) if _takes_links(item) else "",
     })
 
 
@@ -280,6 +283,72 @@ def access_import(request, pk):
 
 
 # ----------------------------------------------------------------------
+# Recordings and «کارنامه» of a held event (Phase 3, D3)
+# ----------------------------------------------------------------------
+
+def _takes_links(item):
+    return isinstance(item, OnlineEvent) and item.takes_links_at(timezone.now())
+
+
+def _event_for_links(request, pk):
+    """``(event, rights)`` of a held event whose links this author may manage; anything else is a 404."""
+
+    event = get_object_or_404(OnlineEvent, pk=pk)
+    rights = permissions.link_rights(request.panel_scope, event) if _takes_links(event) else None
+    if rights is None or rights.refusal:
+        raise Http404
+    return event, rights
+
+
+def _changeable_link(event, rights, link_pk):
+    link = get_object_or_404(event.links, pk=link_pk)
+    if not rights.may_change(link):
+        raise Http404
+    return link
+
+
+@panel_page
+def links(request, pk, link_pk=None):
+    """The event's links and a form: adding one, or changing ``link_pk``. Others' links are listed by title only."""
+
+    event, rights = _event_for_links(request, pk)
+    link = _changeable_link(event, rights, link_pk) if link_pk is not None else None
+    form = LinkForm(
+        request.POST or None, instance=link or OnlineEventLink(event=event), input_class=_ui(request)["input"],
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            services.save_link(form.save(commit=False), request.user)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "ثبت شد." if link is None else "تغییرات ذخیره شد.")
+            return redirect("online_manage:event_links", event.pk)
+    kind = KINDS["event"]
+    back_url = kind.url("", event.pk) if rights.manages_all else (
+        reverse("online_manage:report_event", args=[event.pk]) + f"?tab={Tab.PAST}"
+    )
+    return _render(request, "links", {
+        "section": "event" if rights.manages_all else "reports",
+        "item": event,
+        "form": form,
+        "link": link,
+        "links": [(row, rights.may_change(row)) for row in event.links.select_related("created_by")],
+        "warning": SHARED_LINK_WARNING,
+        "back_url": back_url,
+    })
+
+
+@panel_page
+@require_POST
+def delete_link(request, pk, link_pk):
+    event, rights = _event_for_links(request, pk)
+    _changeable_link(event, rights, link_pk).delete()
+    messages.success(request, "لینک حذف شد.")
+    return redirect("online_manage:event_links", event.pk)
+
+
+# ----------------------------------------------------------------------
 # «گزارش کلاس‌های من» (D28): read-only, whoever made the item
 # ----------------------------------------------------------------------
 
@@ -333,4 +402,9 @@ def report(request, about, pk):
     )
     if listed.tracking and request.GET.get("export") == "xlsx":
         return listed.export()
-    return _render(request, "report", {**listed.context(), "section": "reports", "about": about})
+    rights = permissions.link_rights(scope, item) if _takes_links(item) else None
+    return _render(request, "report", {
+        **listed.context(), "section": "reports", "about": about,
+        "links_url": KINDS["event"].url("_links", item.pk) if rights and not rights.refusal else "",
+        "links_refusal": rights.refusal if rights else "",
+    })

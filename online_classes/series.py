@@ -228,13 +228,16 @@ def sync_series(series, now=None):
 
 
 def has_ended(series, now=None):
-    """True once the series' last date and every occurrence it made (detached ones too) are over."""
+    """
+    True once the series' last date and every occurrence it made (detached ones
+    too) are over. An active postponed occurrence isn't (Phase 3, D7).
+    """
 
     now = now or timezone.now()
-    dates = list(series.dates())
-    if dates and series.moments_on(max(dates))[1] > now:
+    last = max(series.dates(), default=_gregorian(series.end_date))
+    if series.moments_on(last)[1] > now:
         return False
-    return not series.occurrences.filter(end_at__gt=to_utc(now)).exists()
+    return not series.occurrences.not_ended(now).exists()
 
 
 def reattach(event, now=None):

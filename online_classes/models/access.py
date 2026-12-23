@@ -7,6 +7,10 @@ from .. import crypto
 
 #: Stored encrypted (D14). Read through ``secret``, never loaded into a page by accident.
 SECRET_FIELDS = ("url_encrypted", "password_encrypted", "access_code_encrypted")
+#: A row needs one of these to be of any use to a student.
+WAY_IN_FIELDS = (*SECRET_FIELDS, "username")
+#: What the retention command empties (Phase 3, D10): the note too, since staff write passwords in it.
+CLEARED_FIELDS = (*WAY_IN_FIELDS, "note")
 
 
 def owner_field(owner):
@@ -20,6 +24,11 @@ class AccessQuerySet(models.QuerySet):
         """The rows ``owner`` (an event or a series) holds itself."""
 
         return self.filter(**{owner_field(owner): owner})
+
+    def live(self):
+        """Without the cleared rows, which give nobody a way in (Phase 3, D9)."""
+
+        return self.filter(cleared_at__isnull=True)
 
     def applying_to(self, owner):
         """
@@ -48,6 +57,11 @@ class OnlineEventAccess(models.Model):
     A row belongs to exactly one owner: an event, or a weekly series (Phase 2,
     D3), whose row serves every occurrence where the student has no row of
     their own.
+
+    Some time after the owner has ended, ``clear_online_access`` empties the
+    row and sets ``cleared_at`` (Phase 3, D9). A cleared row only proves that
+    the student had a way in; everywhere else it counts as no row, and saving
+    a new way in makes it an ordinary row again.
     """
 
     event = models.ForeignKey(
@@ -66,6 +80,7 @@ class OnlineEventAccess(models.Model):
     password_encrypted = models.TextField(blank=True, editable=False)
     access_code_encrypted = models.TextField(blank=True, editable=False)
     note = models.CharField(max_length=300, blank=True, verbose_name="توضیح")
+    cleared_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name="پاک‌شدن اطلاعات")
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
         related_name="+", verbose_name="آخرین ویرایش توسط",
@@ -95,13 +110,28 @@ class OnlineEventAccess(models.Model):
                 name="unique_online_series_access_per_student",
             ),
             models.CheckConstraint(
-                condition=~Q(url_encrypted="", username="", password_encrypted="", access_code_encrypted=""),
+                condition=(
+                    Q(cleared_at__isnull=True)
+                    & ~Q(url_encrypted="", username="", password_encrypted="", access_code_encrypted="")
+                ) | (
+                    Q(cleared_at__isnull=False)
+                    & Q(url_encrypted="", username="", password_encrypted="", access_code_encrypted="", note="")
+                ),
                 name="online_access_has_a_way_in",
             ),
         ]
 
     def __str__(self):
         return f"دسترسی شخصی #{self.pk}"
+
+    def save(self, *args, **kwargs):
+        if self.cleared_at is not None and any(getattr(self, name) for name in WAY_IN_FIELDS):
+            self.cleared_at = None  # filled again
+        super().save(*args, **kwargs)
+
+    @property
+    def is_cleared(self):
+        return self.cleared_at is not None
 
     @property
     def owner(self):

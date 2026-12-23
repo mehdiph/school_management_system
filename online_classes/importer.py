@@ -214,7 +214,7 @@ def validate(raw_rows, event, acting_user, audience_only=False):
         )
     }
     branch_of = {student_id: place[0] for student_id, place in placement.items()}
-    existing = set(OnlineEventAccess.objects.of(event).values_list("student_id", flat=True))
+    existing = set(OnlineEventAccess.objects.of(event).live().values_list("student_id", flat=True))
     allowed = None if acting_user.is_superuser else set(access.get_accessible_branch_ids(acting_user))
     domains = event.platform.allowed_domains if event.platform_id else ""
 

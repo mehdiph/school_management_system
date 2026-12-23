@@ -21,6 +21,7 @@ many-to-many on ``AudienceTargets`` and one more term here.
 from dataclasses import dataclass, field
 
 from django.db.models import Count, Exists, OuterRef, Q, Subquery
+from django.utils import timezone
 
 from school.models import SchoolClass
 from student.models.student_enrollment import StudentEnrollment
@@ -152,12 +153,20 @@ def _scoped(item, branch_ids, class_ids=None):
     return enrollments
 
 
-def _has_row(owner):
-    """A student has a way in: an own row, or (for an occurrence) the series' row (Phase 2, D3)."""
+def _access_rows(owner):
+    """
+    The rows a report on ``owner`` counts: own ones, and (for an occurrence)
+    its series' (Phase 2, D3). A cleared row counts once the owner is over,
+    since the student had a way in; before that the student has none (Phase 3, D9).
+    """
 
-    from .models import OnlineEventAccess  # models import this module
+    from .models import OnlineEventAccess, OnlineSeries  # models import this module
+    from .series import has_ended
 
-    return Exists(OnlineEventAccess.objects.applying_to(owner).filter(student=OuterRef("student_id")))
+    now = timezone.now()
+    over = has_ended(owner, now) if isinstance(owner, OnlineSeries) else owner.has_ended_at(now)
+    rows = OnlineEventAccess.objects.applying_to(owner).filter(student=OuterRef("student_id"))
+    return rows if over else rows.live()
 
 
 @dataclass
@@ -220,7 +229,7 @@ def breakdown(item, branch_ids=None, event=None, tracked=None, class_ids=None):
 
     counts = {"total": Count("pk")}
     if event is not None:
-        counts["missing"] = Count("pk", filter=~Q(_has_row(event)))
+        counts["missing"] = Count("pk", filter=~Q(Exists(_access_rows(event))))
     if tracked is not None:
         counts["done"] = Count("pk", filter=Q(Exists(tracked.filter(student=OuterRef("student_id")))))
     rows = (
@@ -267,12 +276,7 @@ def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=(),
         "student__user__last_name", "student__user__first_name", "pk",
     )
     if event is not None:
-        from .models import OnlineEventAccess
-
-        enrollments = enrollments.annotate(access_id=Subquery(
-            OnlineEventAccess.objects.applying_to(event).filter(student=OuterRef("student_id"))
-            .own_first().values("pk")[:1]
-        ))
+        enrollments = enrollments.annotate(access_id=Subquery(_access_rows(event).own_first().values("pk")[:1]))
     if tracked is not None:
         mine = tracked.filter(student=OuterRef("student_id"))
         enrollments = enrollments.annotate(**{
@@ -373,6 +377,18 @@ def reaches_classes(model, class_ids):
     when this holds, and a test keeps it so.
     """
 
+    return _received_by(model, StudentEnrollment.objects.current().filter(school_class__in=class_ids))
+
+
+def reaches_beyond_classes(model, class_ids):
+    """The same condition for students of any other class (Phase 3, D3)."""
+
+    return _received_by(model, StudentEnrollment.objects.current().exclude(school_class__in=class_ids))
+
+
+def _received_by(model, enrollments):
+    """A condition on ``model``'s items: at least one of ``enrollments`` receives it."""
+
     def rows(name, **lookups):  # the outer item's rows, seen from an enrolment
         through = getattr(model, name).through
         return Exists(through.objects.filter(**{model._meta.model_name: OuterRef(OuterRef("pk")), **lookups}))
@@ -383,7 +399,7 @@ def reaches_classes(model, class_ids):
     in_branch = Q(rows("branches", branch_id=OuterRef("school_class__branch_id")))
     in_grade = Q(rows("grades", grade_id=OuterRef("school_class__grade_id")))
 
-    receiving = StudentEnrollment.objects.current().filter(school_class__in=class_ids).exclude(
+    receiving = enrollments.exclude(
         rows("excluded_students", studentprofile_id=OuterRef("student_id"))
     )
     targeted = receiving.filter(

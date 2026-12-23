@@ -1,0 +1,57 @@
+{% extends ui.shell %}
+{% load jalali_tags %}
+{# Recordings and «کارنامه» of a held event (Phase 3, D3): the list, and one form to add or change. No JS. #}
+
+{% block heading_title %}ضبط و کارنامه: {{ item.title }}{% endblock %}
+{% block heading %}ضبط و کارنامه{% endblock %}
+{% block subheading %}{{ item.title }} · {{ item.start_at|jalali_datetime }}{% endblock %}
+{% block head_actions %}<a class="{{ ui.btn }}" href="{{ back_url }}">بازگشت</a>{% endblock %}
+
+{% block page %}
+<section class="{{ ui.card }}" aria-label="لینک‌های ثبت‌شده">
+  {% if links %}
+  <ul class="om-list">
+    {% for row, may_change in links %}
+    <li class="om-item">
+      <div class="om-item__main">
+        {% if may_change %}<a class="om-item__title" href="{% url 'online_manage:event_link' item.pk row.pk %}">{{ row.title }}</a>
+        {% else %}<span class="om-item__title">{{ row.title }}</span>{% endif %}
+        <span class="om-item__badges"><span class="{{ ui.badge }}">{{ row.get_kind_display }}</span>{% if row.is_expired %}<span class="{{ ui.badge_warn }}">مهلت تمام شده؛ دیده نمی‌شود</span>{% endif %}</span>
+      </div>
+      <p class="om-item__meta">{% if row.available_until %}تا پایان {{ row.available_until|jalali_date }} · {% endif %}{% if may_change %}برای تغییر یا حذف، روی عنوان بزنید.{% else %}کس دیگری ثبت کرده است؛ برای تغییر با مدرسه تماس بگیرید.{% endif %}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="{{ ui.empty }}"><p>هنوز ضبط یا کارنامه‌ای ثبت نشده است.</p></div>
+  {% endif %}
+</section>
+
+<form method="post" class="om-form" novalidate autocomplete="off">
+  {% csrf_token %}
+  {% if form.errors %}<p class="{{ ui.warning }}" role="alert">ثبت نشد؛ موردهای مشخص‌شده را درست کنید.</p>{% endif %}
+  {% for error in form.non_field_errors %}<p class="{{ ui.warning }}" role="alert">{{ error }}</p>{% endfor %}
+  <section class="{{ ui.card }}">
+    <h2 class="{{ ui.title }}">{% if link %}تغییر «{{ link.title }}»{% else %}افزودن لینک{% endif %}</h2>
+    <p class="{{ ui.warning }}">{{ warning }}</p>
+    <div class="om-fields">
+      {% for field in form %}{% include "online_classes/manage/_field.html" %}{% endfor %}
+    </div>
+  </section>
+  <div class="om-actions">
+    <button type="submit" class="{{ ui.primary }}">ذخیره</button>
+    {% if link %}<a class="{{ ui.btn }}" href="{% url 'online_manage:event_links' item.pk %}">انصراف</a>{% endif %}
+  </div>
+</form>
+
+{% if link %}
+<details class="{{ ui.card }}">
+  <summary>حذف این لینک</summary>
+  <form method="post" action="{% url 'online_manage:event_link_delete' item.pk link.pk %}" class="om-actions">
+    {% csrf_token %}
+    <p>«{{ link.title }}» دیگر به خانواده‌ها نشان داده نمی‌شود. خود فایل در نشانی اصلی‌اش می‌ماند.</p>
+    <button type="submit" class="{{ ui.btn }}">بله، حذف شود</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

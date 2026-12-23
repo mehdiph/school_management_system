@@ -308,6 +308,7 @@ erDiagram
     Subject |o--o{ OnlineEvent : "optional"
     ClassSubject |o--o{ OnlineEvent : "optional"
     OnlineEvent ||--o{ OnlineEventAccess : "has"
+    OnlineEvent ||--o{ OnlineEventLink : "recordings, results"
     StudentProfile ||--o{ OnlineEventAccess : "has"
     OnlineEvent |o--o{ Announcement : "optional link"
     Announcement ||--o{ AnnouncementDismissal : "closed by"
@@ -351,7 +352,9 @@ erDiagram
 | --- | --- | --- |
 | `OnlineEvent` | `online_event_end_after_start` | `end_at > start_at` |
 | `OnlineEventAccess` | `unique_online_access_per_student` | one row per `(event, student)`, when `event` is set |
-| `OnlineEventAccess` | `online_access_has_a_way_in` | not all of link, username, password and code empty |
+| `OnlineEventAccess` | `online_access_has_a_way_in` | not all of link, username, password and code empty; or `cleared_at` set and everything empty (Phase 3) |
+| `OnlineEventLink` | `unique_online_results_per_event` | one `results` row per event |
+| `OnlineEventLink` | `online_link_until_is_recording` | `available_until` only on a recording |
 | `Announcement` | `announcement_until_after_from` | `visible_until > visible_from` |
 | `Announcement` | `announcement_button_label_and_url` | a button has both, or neither |
 | `AnnouncementDismissal` | `unique_dismissal_per_student` | one row per `(announcement, student)` |

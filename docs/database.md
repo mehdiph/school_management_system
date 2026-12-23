@@ -724,7 +724,7 @@ A person the website admin lets write in the blog, with their public byline.
 
 # Online Classes and Announcements
 
-The rules are in `docs/apps/online_classes.md`, ADR-027 and ADR-028. `OnlineEvent`, `OnlineSeries` and `Announcement` share the abstract `AudienceTargets`: `is_whole_school` and the M2Ms `branches`, `grades`, `classes`, `students`, `groups` (Phase 2), `excluded_students` (each with its own table, e.g. `online_classes_onlineevent_branches`). Nothing selected means nobody. Moments are saved in UTC. `OnlineEvent` and `OnlineSeries` also share the abstract `EventDetails` (title, type, subject, class subject, description, access mode, link, leads, created and updated by).
+The rules are in `docs/apps/online_classes.md`, ADR-027 to ADR-030. `OnlineEvent`, `OnlineSeries` and `Announcement` share the abstract `AudienceTargets`: `is_whole_school` and the M2Ms `branches`, `grades`, `classes`, `students`, `groups` (Phase 2), `excluded_students` (each with its own table, e.g. `online_classes_onlineevent_branches`). Nothing selected means nobody. Moments are saved in UTC. `OnlineEvent` and `OnlineSeries` also share the abstract `EventDetails` (title, type, subject, class subject, description, access mode, link, leads, created and updated by).
 
 ## OnlinePlatform
 
@@ -773,13 +773,17 @@ A weekly class: the `EventDetails` fields, the audience, `platform` (`PROTECT`),
 
 `event`, `student` (both `CASCADE`), `first_opened_at`, `last_opened_at`, `count`. Constraint: `unique_online_open_per_student`. Permission: `view_open_report` (also covers the acknowledgement report).
 
+## OnlineEventLink (Phase 3)
+
+A recording or the «کارنامه» of a held event. `event` (`CASCADE`), `kind` (`recording`, `results`), `title`, `url`, `available_until` (Jalali date, nullable), `created_by`, `updated_by` (`SET_NULL`), timestamps. Constraints: `unique_online_results_per_event` (one `results` row per event), `online_link_until_is_recording`. No permissions of its own.
+
 ## AnnouncementAck (Phase 2)
 
 `announcement`, `student` (both `CASCADE`), `acknowledged_at`. Constraint: `unique_ack_per_student`.
 
 ## OnlineEventAccess
 
-One student's way into one event or one weekly series. `event` (`CASCADE`, nullable since Phase 2), `series` (`CASCADE`, Phase 2), `student` (`CASCADE`), `url_encrypted`, `username`, `password_encrypted`, `access_code_encrypted`, `note`, `updated_by`, timestamps. The three `*_encrypted` columns hold Fernet tokens. Constraints: `online_access_has_one_owner` (exactly one of `event` and `series`), `unique_online_access_per_student` on `(event, student)` when `event` is set, `unique_online_series_access_per_student` on `(series, student)` when `series` is set, and `online_access_has_a_way_in` (not all four of link, username, password and code empty). Permission: `view_access_secret`.
+One student's way into one event or one weekly series. `event` (`CASCADE`, nullable since Phase 2), `series` (`CASCADE`, Phase 2), `student` (`CASCADE`), `url_encrypted`, `username`, `password_encrypted`, `access_code_encrypted`, `note`, `cleared_at` (Phase 3), `updated_by`, timestamps. The three `*_encrypted` columns hold Fernet tokens. Constraints: `online_access_has_one_owner` (exactly one of `event` and `series`), `unique_online_access_per_student` on `(event, student)` when `event` is set, `unique_online_series_access_per_student` on `(series, student)` when `series` is set, and `online_access_has_a_way_in` (either `cleared_at` is null and not all four of link, username, password and code are empty, or `cleared_at` is set and all four and the note are empty). Permission: `view_access_secret`.
 
 ## Announcement
 

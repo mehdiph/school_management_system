@@ -158,6 +158,10 @@ a.om-item__title:hover { text-decoration: underline; }
     .om-table tbody td::before { content: attr(data-label); color: var(--om-muted); font-size: .8rem; text-align: start; flex: none; }
 }
 
+.om details.om-card > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+
+.om-card > p + .om-fields { margin-block-start: var(--om-gap-sm); }
+
 .om .om-current { border-color: currentColor; font-weight: 700; }
 
 /* the import page: rows shared with the admin's page */

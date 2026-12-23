@@ -12,7 +12,7 @@ from core.testing import (
 )
 from supervisor.models import SupervisorClass
 
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlineEventLink, OnlinePlatform, OnlineSeries, StudentGroup
 
 #: Tuesday 12 Aban 1405, 10:00 in Tehran. Tests mock the clock to this.
 NOW = timezone.make_aware(timezone.datetime(2026, 11, 3, 10, 0))
@@ -93,6 +93,14 @@ def make_access(event, student, *, url="", password="", access_code="", **fields
     row.set_secrets(url=url, password=password, access_code=access_code)
     row.save()
     return row
+
+
+def make_link(event, **fields):
+    """A recording of ``event``; ``kind="results"`` for its «کارنامه»."""
+
+    fields.setdefault("title", "ضبط کلاس")
+    fields.setdefault("url", "https://files.example/recording")
+    return OnlineEventLink.objects.create(event=event, **fields)
 
 
 class SchoolMixin:

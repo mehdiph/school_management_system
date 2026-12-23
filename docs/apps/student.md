@@ -97,7 +97,7 @@ urlpatterns = [
 ]
 ```
 
-The online pages are also under `/student/` but belong to `online_classes` (`/student/online/`, `/student/announcements/<id>/dismiss/`).
+The online pages are also under `/student/` but belong to `online_classes` (`/student/online/`, its archive and links, `/student/announcements/<id>/dismiss/`).
 
 ---
 

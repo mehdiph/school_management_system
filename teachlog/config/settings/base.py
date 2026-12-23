@@ -266,6 +266,11 @@ ONLINE_ACCESS_IMPORT_MAX_ROWS = 1000   # rows in one Excel file of personal acce
 ONLINE_NEW_DAYS = 7
 ONLINE_BADGE_DAYS = 7
 ONLINE_URGENT_CHANGE_HOURS = 72
+# School policy (Phase 3): personal links, usernames, passwords, codes and notes
+# are emptied this many days after the event, or the weekly series' last
+# session, has ended, by ``manage.py clear_online_access --apply`` (run by hand
+# or from the server's cron; nothing runs it on its own).
+ONLINE_ACCESS_RETENTION_DAYS = 30
 # Keys encrypting personal passwords, codes and links at rest, comma separated
 # Fernet keys: the first encrypts, all decrypt. If they are lost the secrets
 # are gone. Generating, backing up and rotating: docs/apps/online_classes.md.

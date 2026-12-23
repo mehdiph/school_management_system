@@ -49,8 +49,14 @@ class OnlineEventQuerySet(models.QuerySet):
             return self.filter(~postponed, end_at__gt=now, start_at__lt=end_of_today)
         if tab == Tab.UPCOMING:
             return self.filter(postponed | Q(start_at__gte=end_of_today))
-        past_from = now - timedelta(days=settings.ONLINE_PAST_DAYS)
-        return self.filter(~postponed, end_at__lte=now, end_at__gt=past_from)
+        return self.ended_since(now - timedelta(days=settings.ONLINE_PAST_DAYS))
+
+    def ended_since(self, moment):
+        """Over, and not before ``moment``: the «گذشته» tab and the archive (Phase 3, D5)."""
+
+        return self.filter(
+            ~Q(status=OnlineEvent.Status.POSTPONED), end_at__lte=utc_now(), end_at__gt=to_utc(moment)
+        )
 
     def current_or_coming(self):
         """Today's and upcoming events, for the dashboard: not ended, or postponed."""
@@ -62,6 +68,11 @@ class OnlineEventQuerySet(models.QuerySet):
 
         soon = utc_now() + timedelta(days=days)
         return self.current_or_coming().filter(Q(start_at__lte=soon) | Q(status=OnlineEvent.Status.POSTPONED))
+
+    def not_ended(self, now):
+        """``has_ended_at`` as a query: those that aren't over at ``now``."""
+
+        return self.filter(Q(end_at__gt=to_utc(now)) | Q(status=OnlineEvent.Status.POSTPONED, is_active=True))
 
     def in_order(self, tab=Tab.TODAY):
         """Live first, then by start; undated postponed events last, so they can't push real dates out."""
@@ -222,6 +233,20 @@ class OnlineEvent(EventDetails, AudienceTargets):
         if now < self.end:
             return self.State.LIVE
         return self.State.ENDED
+
+    def has_ended_at(self, now):
+        """
+        Really over, for anything that clears personal data (Phase 3, D7). An
+        active postponed event keeps its old time until the new one is entered,
+        so it isn't; a cancelled or inactive one is, once its time has passed.
+        """
+
+        return self.state_at(now) == self.State.ENDED and not (self.is_postponed and self.is_active)
+
+    def takes_links_at(self, now):
+        """Recordings and «کارنامه» belong to a session that was held (Phase 3, D1); students see them only then too."""
+
+        return self.is_scheduled and self.state_at(now) == self.State.ENDED
 
     def can_join_at(self, now):
         return self.is_scheduled and self.join_opens_at <= now < self.end

@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% load static jalali_tags %}
+{# The year's ended events with their recordings and «کارنامه» (Phase 3, §1). Plain GET, no JS. #}
+
+{% block title %}آرشیو کلاس‌ها و آزمون‌های آنلاین{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{% static 'student/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'online_classes/css/online.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="dashboard-wrapper">
+  <main class="main-content">
+    <section class="online-page-head">
+      <h1>کلاس‌ها و آزمون‌های آنلاین</h1>
+      {% include "online_classes/_tabs.html" %}
+      {% if has_enrollment %}
+      <form method="get" class="online-filters">
+        <label>درس
+          <select name="subject">
+            <option value="">همه‌ی درس‌ها</option>
+            {% for subject in subjects %}<option value="{{ subject.pk }}"{% if filters.subject == subject.pk|stringformat:"d" %} selected{% endif %}>{{ subject.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>ماه
+          <select name="month">
+            <option value="">همه‌ی ماه‌ها</option>
+            {% for value, label in months %}<option value="{{ value }}"{% if filters.month == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="online-filters__check"><input type="checkbox" name="linked" value="1"{% if filters.linked %} checked{% endif %}> فقط با ضبط یا کارنامه</label>
+        <button type="submit">نمایش</button>
+        {% if filters %}<a href="{% url 'online_classes:archive' %}">پاک کردن فیلترها</a>{% endif %}
+      </form>
+      {% endif %}
+    </section>
+    <div class="online-list">
+      {% for card in cards %}
+        {% include "online_classes/_event_card.html" %}
+      {% empty %}
+        <p class="online-empty">
+          {% if not has_enrollment %}ثبت‌نام فعالی برای این سال پیدا نشد؛ با مدرسه تماس بگیرید.
+          {% elif filters %}با این فیلترها چیزی پیدا نشد.
+          {% else %}در سال تحصیلی {{ year|fa_digits }} هنوز برنامه‌ی آنلاینی برگزار نشده است.{% endif %}
+        </p>
+      {% endfor %}
+    </div>
+    {% if previous_url or next_url %}
+    <nav class="online-pages" aria-label="صفحه‌های آرشیو">
+      {% if previous_url %}<a href="{{ previous_url }}" rel="prev">صفحه‌ی قبل</a>{% endif %}
+      <span>صفحه‌ی {{ page.number|fa_digits }} از {{ page.paginator.num_pages|fa_digits }}</span>
+      {% if next_url %}<a href="{{ next_url }}" rel="next">صفحه‌ی بعد</a>{% endif %}
+    </nav>
+    {% endif %}
+  </main>
+</div>
+{% endblock content %}

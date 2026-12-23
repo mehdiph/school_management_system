@@ -24,6 +24,18 @@
 
 # [Unreleased]
 
+## Added (online classes Phase 3, Part A)
+
+- Recordings and one shared «کارنامه» link on a class or exam that was held, sessions of weekly classes included, from the admin and the teacher and supporter panels. A subject's teacher can add them to the school's own events when every class the event reaches is theirs in that subject; otherwise the report page tells them to ask the school.
+- Students see them on «گذشته» and on the new «آرشیو» page: the current academic year, by subject and month. A recording can have a last day, after which it is hidden and its link is refused.
+- New command `clear_online_access`: 30 days after an event (or a weekly class's last session) has ended, it empties personal links, usernames, passwords, codes and notes (new setting `ONLINE_ACCESS_RETENTION_DAYS`). A dry run unless `--apply`; it has to be run by hand or from cron.
+- Migrations `online_classes` 0009 and 0010. Details in `docs/plans/2026-12-online-classes-phase3-a.md` and ADR-030.
+
+## Fixed (online classes Phase 3, Part A)
+
+- «حذف دسترسی‌های شخصی» deleted the passwords of a postponed exam once its old time had passed. An active postponed event no longer counts as ended.
+- The admin page that reveals a weekly class's access row shows the class's name.
+
 ## Added (online classes Phase 2, Part B)
 
 - «کلاس‌های آنلاین» in the teacher and supporter panels: they add and edit online classes and exams for their own classes only, see who opened the link (with Excel), leave a student out with «نشان نده», and enter personal login details one by one or from Excel. Stored details are never shown back.
