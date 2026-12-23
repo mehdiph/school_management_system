@@ -1044,7 +1044,7 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
                 raise PermissionDenied
 
         now = timezone.now()
-        ended = [event for event in events if event.state_at(now) == OnlineEvent.State.ENDED]
+        ended = [event for event in events if event.has_ended_at(now)]
         if "confirm" in request.POST:
             deleted = services.clear_access_rows(ended)
             self.message_user(request, f"{fa_digits(deleted)} ردیف دسترسی شخصی حذف شد.", messages.SUCCESS)

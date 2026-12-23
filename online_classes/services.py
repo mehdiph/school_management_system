@@ -126,10 +126,10 @@ def missing_access(event):
 
 
 def clear_access_rows(events):
-    """Deletes the personal rows of events that have ended (D19). Returns how many rows went."""
+    """Deletes the personal rows of events that have ended (D19; Phase 3, D7). Returns how many rows went."""
 
     now = timezone.now()
-    ended = [event.pk for event in events if event.state_at(now) == OnlineEvent.State.ENDED]
+    ended = [event.pk for event in events if event.has_ended_at(now)]
     deleted, _ = OnlineEventAccess.objects.filter(event__in=ended).delete()
     return deleted
 

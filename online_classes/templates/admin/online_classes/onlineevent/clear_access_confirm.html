@@ -14,7 +14,7 @@
   {% if events %}
     <p>لینک‌ها، نام‌های کاربری و رمزهای شخصی این رویدادهای پایان‌یافته برای همیشه حذف می‌شوند. آیا مطمئن هستید؟</p>
     <ul>{% for event in events %}<li>{{ event.title }} ({{ event.access_rows.count|fa_digits }} ردیف)</li>{% endfor %}</ul>
-    {% if skipped %}<p>{{ skipped|fa_digits }} رویداد هنوز تمام نشده و دست نمی‌خورد.</p>{% endif %}
+    {% if skipped %}<p>{{ skipped|fa_digits }} مورد هنوز تمام نشده یا به تعویق افتاده است و دست نمی‌خورد.</p>{% endif %}
     <form method="post">
       {% csrf_token %}
       {% for pk in selected %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ pk }}">{% endfor %}
@@ -24,7 +24,7 @@
       <a href="{% url 'admin:online_classes_onlineevent_changelist' %}" class="button cancel-link">انصراف</a>
     </form>
   {% else %}
-    <p>هیچ‌کدام از رویدادهای انتخاب‌شده هنوز تمام نشده است؛ چیزی حذف نمی‌شود.</p>
+    <p>هیچ‌کدام از موردهای انتخاب‌شده تمام نشده است (به‌تعویق‌افتاده هم تمام‌شده نیست)؛ چیزی حذف نمی‌شود.</p>
     <a href="{% url 'admin:online_classes_onlineevent_changelist' %}" class="button cancel-link">بازگشت</a>
   {% endif %}
 </div>

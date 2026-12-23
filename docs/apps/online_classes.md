@@ -303,7 +303,8 @@ The event and announcement lists show «ثبت‌کننده», since not every i
   they're edited from the list page or «دسترسی‌های شخصی»), template, import and «ساختن اطلاعیه».
 - **Actions:** duplicate (a hidden copy with the audience, no rows, status back to scheduled, «(کپی)» in the title;
   a copy of a series' occurrence is a standalone event, outside the series), and
-  «حذف دسترسی‌های شخصی» for ended events (asks first, needs the delete permission). Rows are kept until someone deletes them;
+  «حذف دسترسی‌های شخصی» for ended events (asks first, needs the delete permission). An active postponed event
+  hasn't ended, whatever its old time says, and neither has a series that has one. Rows are kept until someone deletes them;
   there is no automatic purge.
 - **«ساختن اطلاعیه»:** the add form prefilled with title, window (now until the event ends) and audience. It's a copy: later
   changes to the event's audience don't follow.
