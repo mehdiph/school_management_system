@@ -1,6 +1,8 @@
 # Plan: online classes and announcements, Phase 3 of 3
 
-Status: **waiting for approval.** Written 2026-12-23 against `main` at `f35503a`. Two parts, each on its own branch,
+Status: **approved 2026-12-23**, D1–D14 as recommended, including every **[policy]** item (retention 30 days; the row is
+cleared and kept, D9), with two clarifications, now in D3 and D7. Part A only for now: Phase 2 is deployed before Part A is
+merged, and Part B waits for that merge. Written 2026-12-23 against `main` at `f35503a`. Two parts, each on its own branch,
 reviewed and merged separately:
 
 - **Part A:** archive (recordings and «کارنامه») and retention of personal access data. `feature/online-phase3-a`.
@@ -62,6 +64,8 @@ list: recordings are often on Aparat or a file server, not on the class platform
 - "Every class it reaches" is checked from the current students on each request, through `audience.py`.
 - Rejected: links limited to some classes of the event. That is a second audience inside the first, and two teachers could
   post different recordings of the same session.
+- When a teacher can't add a link to an event in their report, because it has no subject or reaches other classes, the page
+  says so in one short sentence and tells them to ask the school (clarification 2). It doesn't just leave the button out.
 - Limit: a teacher finds a weekly session through the reports' «گذشته» tab, so for 14 days. After that an admin adds it.
 - No new permission to grant: in the admin, links follow the right to change the event.
 
@@ -83,6 +87,8 @@ its own table without changing any link. It would never be mixed with live class
 **D7. What "ended" means.** An active postponed event has not ended, whatever its stored time, and neither has a series that
 has one. The fix covers the two existing admin delete actions too. The command lists the postponed events it skipped, so
 a forgotten one doesn't keep passwords for ever.
+Retention also covers cancelled and inactive events once their time has passed: only an **active postponed** event counts
+as not ended (clarification 1).
 
 **D8. [policy] How long personal access data is kept.** Recommended: **30 days** after the end, as
 `ONLINE_ACCESS_RETENTION_DAYS`. That leaves time to settle a complaint about an exam and is longer than the 14-day «گذشته»
