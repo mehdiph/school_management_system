@@ -23,6 +23,7 @@ from online_classes.models.access import CLEARED_FIELDS
 from online_classes.models.event import Tab
 from online_classes.series import has_ended, sync_series
 from online_classes.testing import NOW, make_access, make_event, make_series
+from student.selectors import current_enrollment
 
 from .test_admin import EVENTS, AdminBase, reveal
 from .test_crypto import NEW_KEY, OLD_KEY
@@ -257,7 +258,6 @@ class ClearedRowTests(RetentionBase, TestCase):
         self.assertEqual(services.missing_access(self.event).count(), 3)
         lines = reports.StudentList(self.event, {}, event=self.event).context()["lines"]
         self.assertEqual([line["row"] for line in lines], [None] * 3)
-        from student.selectors import current_enrollment
         card = selectors.event_cards(current_enrollment(self.student_a1), Tab.TODAY)[0]
         self.assertTrue(card.missing_row)
 
