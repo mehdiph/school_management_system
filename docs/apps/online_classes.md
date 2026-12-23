@@ -1,12 +1,13 @@
 # Online classes and announcements (`online_classes`)
 
-Phases 1 and 2. The admin schedules online classes and exams, weekly series of classes and
+Phases 1 and 2, and Part A of Phase 3. The admin schedules online classes and exams, weekly series of classes and
 announcements; students, and in practice their parents, see them in the student panel. There is no
 sending of any kind (no SMS, email or push) and no platform API. Phase 2 adds student groups, weekly
 series that follow the school calendar, «جدید» / «تغییر کرد» marks, a counted join link and
 acknowledged announcements (§10), and lets teachers and supporters schedule for their own classes from their own
-panels (§11). The rules are in ADR-027, ADR-028 and ADR-029; the plans are
-`docs/plans/2026-11-online-classes-plan.md` and `docs/plans/2026-11-online-classes-phase2-plan.md`.
+panels (§11). Phase 3, Part A adds recordings, «کارنامه», an archive for the year and the clearing of old personal data
+(§12). The rules are in ADR-027 to ADR-030; the plans are `docs/plans/2026-11-online-classes-plan.md`,
+`docs/plans/2026-11-online-classes-phase2-plan.md` and `docs/plans/2026-12-online-classes-phase3-plan.md`.
 
 **No fields of study (D6).** The school has grades 1–6 and no fields of study. There is no `Track`
 model and no schema for one, now or in later phases. Audiences target branches, grades, classes and
@@ -22,7 +23,8 @@ plain: say what to do next, with no technical words. Keep this when adding text.
 | --- | --- | --- |
 | `OnlinePlatform` | پلتفرم آنلاین | Name, logo, colour, join help, support, allowed domains. Data, never code: nothing is hard-coded for a platform |
 | `OnlineEvent` | کلاس یا آزمون آنلاین | Audience, moments, status, access mode, join link, leads |
-| `OnlineEventAccess` | دسترسی شخصی | One student's link and credentials for one event **or one weekly series**; secrets encrypted |
+| `OnlineEventAccess` | دسترسی شخصی | One student's link and credentials for one event **or one weekly series**; secrets encrypted; emptied some time after the event (§12.4) |
+| `OnlineEventLink` | ضبط یا کارنامه | A recording, or the one «کارنامه», of a held event (§12.1) |
 | `OnlineSeries` | کلاس آنلاین هفتگی | Weekdays, one time, a date range in one academic year; generates `OnlineEvent` occurrences (§10.2) |
 | `StudentGroup` | گروه دانش‌آموزی | A named list of students of one branch and year; an audience target (§10.1) |
 | `OnlineEventChange` | تغییر رویداد | A change students should notice: time, link (masked), status, a personal row (§10.4) |
@@ -130,6 +132,8 @@ and a refresh link. Buttons are plain `<a target="_blank" rel="noopener noreferr
 | --- | --- | --- |
 | `/student/online/?tab=today\|upcoming\|past` | `online_classes:online_page` | `student_required`, `never_cache`; `?partial=1` returns the list |
 | `/student/online/<id>/join/` | `online_classes:join` | «ورود» (§10.5): the link, or back to the page with why; `?test=1` for «آزمایش ورود» |
+| `/student/online/archive/?subject=&month=&linked=1&page=` | `online_classes:archive` | The year's ended events (§12.2) |
+| `/student/online/links/<id>/` | `online_classes:link` | A recording or «کارنامه» (§12.2) |
 | `POST /student/announcements/<id>/dismiss/` | `online_classes:dismiss_announcement` | CSRF-protected; 403 for urgent or non-dismissible, or while waiting for «متوجه شدم»; 404 outside the student's audience; idempotent; works without JS |
 | `POST /student/announcements/<id>/ack/` | `online_classes:acknowledge_announcement` | «متوجه شدم» (§10.6); 404 outside the audience or without `requires_ack`; idempotent |
 | `/student/dashboard/` | `student:dashboard` | Banners on top, then the card (`ONLINE_DASHBOARD_ITEMS` items); `?partial=1` returns the card |
@@ -304,8 +308,8 @@ The event and announcement lists show «ثبت‌کننده», since not every i
 - **Actions:** duplicate (a hidden copy with the audience, no rows, status back to scheduled, «(کپی)» in the title;
   a copy of a series' occurrence is a standalone event, outside the series), and
   «حذف دسترسی‌های شخصی» for ended events (asks first, needs the delete permission). An active postponed event
-  hasn't ended, whatever its old time says, and neither has a series that has one. Rows are kept until someone deletes them;
-  there is no automatic purge.
+  hasn't ended, whatever its old time says, and neither has a series that has one. This deletes
+  the rows; the retention command (§12.4) only empties them.
 - **«ساختن اطلاعیه»:** the add form prefilled with title, window (now until the event ends) and audience. It's a copy: later
   changes to the event's audience don't follow.
 - **Filters:** date, state (including «به‌تعویق‌افتاده، بدون زمان جدید»), type, platform, branch, grade. Branch and grade include
@@ -330,6 +334,7 @@ The event and announcement lists show «ثبت‌کننده», since not every i
 | `ANNOUNCEMENT_MAX_VISIBLE` | 3 | Banners shown at once |
 | `ONLINE_ACCESS_IMPORT_MAX_ROWS` | 1000 | Rows in one Excel file |
 | `ONLINE_ACCESS_KEYS` | environment | See §6 |
+| `ONLINE_ACCESS_RETENTION_DAYS` | 30 | Personal access data is emptied this long after the end (§12.4; read in `services.retention_cutoff`) |
 | `ONLINE_NEW_DAYS` | 7 | An event never seen is «جدید» only if created within this many days (read in `changes.py`) |
 | `ONLINE_BADGE_DAYS` | 7 | The sidebar badge counts events starting within this many days, plus live and postponed ones (read in `changes.py`) |
 | `ONLINE_URGENT_CHANGE_HOURS` | 72 | The urgent banner offer works for events starting within this many hours (read in `changes.py`) |
@@ -460,6 +465,8 @@ All `never_cache`. «A» also exists as `announcements/…`, which is a 404 for 
 | `events/<id>/students/exclude/` (A) | POST | «نشان نده» / «برگرداندن» |
 | `events/<id>/access/add/`, `…/access/<row>/` | GET, POST | One student's personal row |
 | `events/<id>/access/template/`, `…/access/import/` | GET; GET, POST | The Excel template and import |
+| `events/<id>/links/`, `…/links/<link>/` | GET, POST | Recordings and «کارنامه» of a held event (§12.3) |
+| `events/<id>/links/<link>/delete/` | POST | Deletes one |
 | `reports/`, `reports/event/<id>/`, `reports/announcement/<id>/` | GET | «گزارش کلاس‌های من» |
 
 The forms (`manage_forms.py`) are the admin's forms with fewer fields; a field that isn't in `Meta.fields` can't be
@@ -499,3 +506,91 @@ occurrences included.
   even how many are missing), join link or secret.
 - `PanelScope.report_class_ids(item)` gives the classes shown, and `reported_items` is the same rule as one query.
 
+## 12. Phase 3, Part A: recordings, «کارنامه», the archive and retention (ADR-030)
+
+### 12.1 Links (`models/link.py`)
+
+- `OnlineEventLink`: kind (ضبط / کارنامه), title, link, «قابل دیدن تا» (recordings only), who and when. At most one
+  «کارنامه» per event, by a constraint.
+- Its own table, so a series sync, «کپی», the detach rule and the change log never touch a link, and adding one never
+  detaches an occurrence.
+- **Only a held event takes one:** «طبق برنامه» and ended (`OnlineEvent.takes_links_at`). If the event is later cancelled,
+  postponed, deactivated or moved to the future, its links stay stored and students don't see them.
+- **Link rule:** `validate_https_url` with any domain; the platform's list isn't used, since recordings are often elsewhere.
+- **«کارنامه» is one link for the whole audience.** Every form warns not to link a file with other students' grades. There
+  are no per-student results.
+- **«قابل دیدن تا»** includes that whole day in Tehran. It closes the school's own URL only: a family that already has the
+  outside address may still open it.
+- **Admin:** rows on the event's page, for whoever may change the event; no permission of their own.
+
+### 12.2 For students (`selectors.py`)
+
+- **«گذشته» and «آرشیو»** show each held event's links. The outside address is in no page: a link leads to
+  `/student/online/links/<id>/`, which redirects with the headers of «ورود».
+- **Who:** the event's audience rule, with the student's **current** class. A student who changed class sees the new
+  class's archive for the whole year and no longer the old one's.
+- **How far back:** `archive_start`: the start of the student's current academic year, or `ONLINE_PAST_DAYS` ago if that is
+  earlier. The audience rule has no year, so without this last year's event for a grade would open for this year's
+  students. The page and the link URL both use it. When a new year becomes current, the old archive closes.
+- **An expired recording** isn't listed, and its URL goes back to the archive with «مهلت دیدن این ضبط تمام شده است».
+  Anything outside the rules above is a 404.
+- **The archive page:** filters by subject, month and «فقط با ضبط یا کارنامه»; 20 per page; five queries of its own at most
+  (17 in all, locked in `test_archive.py`). It reads no access row and clears no «جدید» mark.
+- **Opening a recording isn't recorded.**
+
+### 12.3 Who may add them in the panels (`permissions.link_rights`)
+
+| Who | May |
+| --- | --- |
+| Whoever may change the event (`own_items`) | Add, change and delete all its links |
+| A teacher who didn't make it | Add links, and change or delete their own, if the event has a subject and **every** class it reaches is one where they teach that subject |
+| A teacher of that subject when it reaches other classes, or an event without a subject | Nothing; the report page says why in one sentence and tells them to ask the school |
+| Anyone else, including a supporter on an event they didn't make | 404 |
+
+- "Every class it reaches" is asked on each request, from the current students (`audience.reaches_beyond_classes`).
+- A teacher finds a weekly session through the reports' «گذشته» tab, so for `ONLINE_PAST_DAYS`. After that an admin adds it.
+- Another person's link is listed by title and kind only.
+
+### 12.4 Clearing personal data (`clear_online_access`)
+
+`ONLINE_ACCESS_RETENTION_DAYS` (30) after an event has ended, its personal rows are emptied: link, username, password,
+code **and note**. The row stays with `cleared_at`, so the school can still answer "did my child have a password for that
+exam?". A check constraint allows a row either with a way in or cleared and completely empty.
+
+**When something has ended**
+
+| | Ended |
+| --- | --- |
+| Event, also cancelled or inactive | When its end time has passed |
+| **Active postponed** event | Never, until it gets a new date. The command lists it, so a forgotten one is noticed |
+| Series' own rows | After its last date and its last occurrence (`series.has_ended`), none of them postponed |
+| An occurrence's own rows | With that occurrence |
+
+**What a cleared row means.** For the student's card, «لینک شما هنوز ثبت نشده», the forms, the import and the change log it
+is no row. In the reports of an event that is over it counts as a row and shows «داشت؛ در … پاک شد». Entering new data makes
+it an ordinary row again. An event's shared link, the opens and the change log are not touched, and students see no
+«تغییر کرد».
+
+**Running it**
+
+```bash
+docker compose exec web python manage.py clear_online_access            # dry run: ids, end dates and counts
+docker compose exec web python manage.py clear_online_access --apply    # clears; can't be undone
+```
+
+Nothing runs it on its own. From the server's cron, for example every night at 03:30 (the path is the project's folder;
+`-T` because cron has no terminal):
+
+```cron
+30 3 * * * cd /path/to/project && docker compose exec -T web python manage.py clear_online_access --apply >> /var/log/clear_online_access.log 2>&1
+```
+
+It never prints a name or a value. A second run clears nothing more. Each event or series is locked and checked again just
+before it is cleared.
+
+**What it doesn't reach**
+
+- **Database backups made earlier still hold the old data.** Delete old backups on the school's own schedule.
+- An Excel preview nobody confirmed stays in the session table, encrypted, and the page refuses it after 30 minutes.
+  `python manage.py clearsessions` removes expired sessions.
+- The filled Excel files on staff computers.
