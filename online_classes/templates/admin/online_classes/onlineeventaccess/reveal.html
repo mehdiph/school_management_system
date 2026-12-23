@@ -1,4 +1,5 @@
 {% extends "admin/base_site.html" %}
+{% load jalali_tags %}
 
 {% block breadcrumbs %}
 <div class="breadcrumbs">
@@ -11,7 +12,9 @@
 {% block content %}
 <div id="content-main">
   <p><strong>{{ row.student.user.get_full_name }}</strong> · {{ row.owner.title }}</p>
-  {% if failed %}
+  {% if row.is_cleared %}
+    <p>اطلاعات این ردیف در {{ row.cleared_at|jalali_datetime }} پاک شد و چیزی برای نمایش ندارد.</p>
+  {% elif failed %}
     <p class="errornote">این ردیف با کلیدهای فعلی باز نمی‌شود؛ اطلاعات را دوباره ثبت کنید.</p>
   {% elif secrets %}
     <table>

@@ -138,7 +138,7 @@ class AccessForm(OnlineEventAccessForm):
             student = self.fields["student"]
             student.queryset = (
                 StudentProfile.objects.filter(pk__in=audience.reached_enrollments(event).order_by().values("student"))
-                .exclude(pk__in=OnlineEventAccess.objects.of(event).values("student"))
+                .exclude(pk__in=OnlineEventAccess.objects.of(event).live().values("student"))
                 .select_related("user")
                 .order_by("user__last_name", "user__first_name", "pk")
             )

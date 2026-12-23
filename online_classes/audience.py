@@ -21,6 +21,7 @@ many-to-many on ``AudienceTargets`` and one more term here.
 from dataclasses import dataclass, field
 
 from django.db.models import Count, Exists, OuterRef, Q, Subquery
+from django.utils import timezone
 
 from school.models import SchoolClass
 from student.models.student_enrollment import StudentEnrollment
@@ -152,12 +153,20 @@ def _scoped(item, branch_ids, class_ids=None):
     return enrollments
 
 
-def _has_row(owner):
-    """A student has a way in: an own row, or (for an occurrence) the series' row (Phase 2, D3)."""
+def _access_rows(owner):
+    """
+    The rows a report on ``owner`` counts: own ones, and (for an occurrence)
+    its series' (Phase 2, D3). A cleared row counts once the owner is over,
+    since the student had a way in; before that the student has none (Phase 3, D9).
+    """
 
-    from .models import OnlineEventAccess  # models import this module
+    from .models import OnlineEventAccess, OnlineSeries  # models import this module
+    from .series import has_ended
 
-    return Exists(OnlineEventAccess.objects.applying_to(owner).filter(student=OuterRef("student_id")))
+    now = timezone.now()
+    over = has_ended(owner, now) if isinstance(owner, OnlineSeries) else owner.has_ended_at(now)
+    rows = OnlineEventAccess.objects.applying_to(owner).filter(student=OuterRef("student_id"))
+    return rows if over else rows.live()
 
 
 @dataclass
@@ -220,7 +229,7 @@ def breakdown(item, branch_ids=None, event=None, tracked=None, class_ids=None):
 
     counts = {"total": Count("pk")}
     if event is not None:
-        counts["missing"] = Count("pk", filter=~Q(_has_row(event)))
+        counts["missing"] = Count("pk", filter=~Q(Exists(_access_rows(event))))
     if tracked is not None:
         counts["done"] = Count("pk", filter=Q(Exists(tracked.filter(student=OuterRef("student_id")))))
     rows = (
@@ -267,12 +276,7 @@ def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=(),
         "student__user__last_name", "student__user__first_name", "pk",
     )
     if event is not None:
-        from .models import OnlineEventAccess
-
-        enrollments = enrollments.annotate(access_id=Subquery(
-            OnlineEventAccess.objects.applying_to(event).filter(student=OuterRef("student_id"))
-            .own_first().values("pk")[:1]
-        ))
+        enrollments = enrollments.annotate(access_id=Subquery(_access_rows(event).own_first().values("pk")[:1]))
     if tracked is not None:
         mine = tracked.filter(student=OuterRef("student_id"))
         enrollments = enrollments.annotate(**{

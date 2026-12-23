@@ -279,7 +279,7 @@ def _cards(events, enrollment, now):
         if series_ids:
             owners |= Q(series__in=series_ids)
         own, by_series = {}, {}
-        for row in OnlineEventAccess.objects.filter(owners, student_id=enrollment.student_id):
+        for row in OnlineEventAccess.objects.live().filter(owners, student_id=enrollment.student_id):
             if row.event_id:
                 own[row.event_id] = row
             else:

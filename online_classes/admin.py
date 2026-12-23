@@ -593,7 +593,7 @@ class OnlineEventAccessAdmin(StampsMixin, AccessFormMixin, admin.ModelAdmin):
     form = OnlineEventAccessForm
     list_display = (
         "student_name", "owner_label", "masked_url", "username", "masked_password", "masked_code",
-        "updated_by", "updated_jalali", "reveal_link",
+        "cleared_jalali", "updated_by", "updated_jalali", "reveal_link",
     )
     list_select_related = ("student__user", "event", "series", "updated_by")
     search_fields = (
@@ -601,8 +601,11 @@ class OnlineEventAccessAdmin(StampsMixin, AccessFormMixin, admin.ModelAdmin):
         "student__user__national_code", "event__title", "series__title",
     )
     autocomplete_fields = ("student",)
-    readonly_fields = ("owner_label", "updated_by", "updated_jalali")
-    fields = ("owner_label", "student", "url", "username", "password", "access_code", "note", "updated_by", "updated_jalali")
+    readonly_fields = ("owner_label", "cleared_jalali", "updated_by", "updated_jalali")
+    fields = (
+        "owner_label", "student", "url", "username", "password", "access_code", "note", "cleared_jalali",
+        "updated_by", "updated_jalali",
+    )
 
     #: ``?event=`` or ``?series=`` on the add page: the owner's model (Phase 2, D3).
     OWNERS = {"event": OnlineEvent, "series": OnlineSeries}
@@ -727,6 +730,10 @@ class OnlineEventAccessAdmin(StampsMixin, AccessFormMixin, admin.ModelAdmin):
         if obj.series_id:
             return f"سری: {obj.series}"
         return obj.event
+
+    @admin.display(description="پاک‌شده در", ordering="cleared_at")
+    def cleared_jalali(self, obj):
+        return jalali_datetime(obj.cleared_at) if obj.is_cleared else "—"
 
     @admin.display(description="لینک")
     def masked_url(self, obj):
@@ -953,7 +960,7 @@ class OnlineEventAdmin(AccessImportMixin, AudienceAdminMixin, admin.ModelAdmin):
             super().get_queryset(request)
             .prefetch_related(*AUDIENCE_PREFETCH)
             .annotate(
-                rows=Count("access_rows", distinct=True),
+                rows=Count("access_rows", filter=Q(access_rows__cleared_at__isnull=True), distinct=True),
                 has_links=Exists(OnlineEventLink.objects.filter(event=OuterRef("pk"))),
             )
         )

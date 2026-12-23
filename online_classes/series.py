@@ -234,8 +234,8 @@ def has_ended(series, now=None):
     """
 
     now = now or timezone.now()
-    dates = list(series.dates())
-    if dates and series.moments_on(max(dates))[1] > now:
+    last = max(series.dates(), default=_gregorian(series.end_date))
+    if series.moments_on(last)[1] > now:
         return False
     return not series.occurrences.not_ended(now).exists()
 

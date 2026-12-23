@@ -407,7 +407,7 @@ class OnlineEventAccessForm(forms.ModelForm):
         if self.require_audience and event is not None and not self.instance.pk:
             if not audience.reached_enrollments(event).filter(student=student).exists():
                 raise ValidationError("این دانش‌آموز جزو مخاطبان این رویداد نیست.")
-            if OnlineEventAccess.objects.of(event).filter(student=student).exists():
+            if OnlineEventAccess.objects.of(event).live().filter(student=student).exists():
                 raise ValidationError("برای این دانش‌آموز در این رویداد ردیف ثبت شده است.")
         return student
 
@@ -423,6 +423,12 @@ class OnlineEventAccessForm(forms.ModelForm):
         cleaned = super().clean()
         if self.parent_event is not None and not self.instance.owner_id:
             self.instance.set_owner(self.parent_event)  # the add page: the owner isn't a form field
+        if not self.instance.pk and self.instance.owner_id and cleaned.get("student"):
+            # A cleared row counts as none (Phase 3, D9) but still holds the student's place: fill it again.
+            cleared = OnlineEventAccess.objects.of(self.instance.owner).filter(
+                student=cleaned["student"], cleared_at__isnull=False
+            ).first()
+            self.instance = cleared or self.instance
         has_input = any(cleaned.get(name) for name in ("url", "username", "password", "access_code"))
         has_stored = any((self.instance.url_encrypted, self.instance.password_encrypted, self.instance.access_code_encrypted))
         if not has_input and not has_stored:

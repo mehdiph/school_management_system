@@ -142,7 +142,7 @@ def record_access_many(rows, user=None):
         )
         students = set().union(*by_series.values())
         own = set(
-            OnlineEventAccess.objects.filter(event__in=[pk for pk, _ in occurrences], student_id__in=students)
+            OnlineEventAccess.objects.live().filter(event__in=[pk for pk, _ in occurrences], student_id__in=students)
             .values_list("event_id", "student_id")
         )
         pairs += [
