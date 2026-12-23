@@ -24,6 +24,12 @@
 
 # [Unreleased]
 
+## Added (online classes Phase 3, Part B)
+
+- «تقویم» on the student's online page: a month of their classes, exams and meetings with the closures of their own class; a class still held on a closed day says so. Each entry leads to its card. No link or password is on it, and opening it doesn't clear «جدید» or «تغییر کرد».
+- The director's «کلاس‌های آنلاین» can be filtered by grade and event type, together with the branch and the tabs. A report leads back to the same place in the list.
+- No migration. Details in `docs/plans/2026-12-online-classes-phase3-b.md`.
+
 ## Added (online classes Phase 3, Part A)
 
 - Recordings and one shared «کارنامه» link on a class or exam that was held, sessions of weekly classes included, from the admin and the teacher and supporter panels. A subject's teacher can add them to the school's own events when every class the event reaches is theirs in that subject; otherwise the report page tells them to ask the school.

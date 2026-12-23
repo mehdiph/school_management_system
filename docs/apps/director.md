@@ -76,7 +76,7 @@ Students absent (absent or excused) on at least `DIRECTOR_FREQUENT_ABSENCE_DAYS`
 
 ### 3.5 Online classes (`/director/online/`)
 
-`?tab=` is `today` (default), `upcoming`, `past` (both as on the student page) or `announcements` (shown now and asking for «متوجه شدم»); 20 per page. With a branch chosen, only items that reach one of its students. Each item links to its numbers by class: students, and how many opened the link or acknowledged. **No student's name, join link, access row or export** (ADR-029), and «باز کردن لینک به معنی حضور در کلاس نیست» is always beside the opens. An unknown or inactive item is a 404.
+`?tab=` is `today` (default), `upcoming`, `past` (both as on the student page) or `announcements` (shown now and asking for «متوجه شدم»); 20 per page. `?branch=` and `?grade=` leave only items that reach a student of that branch and grade, and narrow an item's numbers to those classes; `?type=` (`class`, `exam`, `meeting`, `other`) applies to events only. The filters stay through the tabs, the pages and a report's way back to the list; the menu keeps the branch only. An unknown grade or type is ignored (`forms.OnlineFilterForm`). Each item links to its numbers by class: students, and how many opened the link or acknowledged. **No student's name, join link, access row or export** (ADR-029), and «باز کردن لینک به معنی حضور در کلاس نیست» is always beside the opens. An unknown or inactive item is a 404.
 
 ---
 
@@ -154,7 +154,7 @@ Every page runs a **fixed number of queries**, whatever the number of classes, s
 | --- | --- | --- |
 | Home (school day) | 21 | 8 overhead (session, user and its three profile look-ups, the footer's two, the sidebar's «نوشته‌های من» check from the blog) + year, branches, classes + the calendar (1 + 3 prefetches) + this month's student tallies and the frequent absentees' days + today's timetable, sheets, supporters and absences |
 | Attendance | 20 | overhead, year, branches, classes + timetable, calendar (1 + 3), sheets, supporters, student tallies, the frequent absentees' days |
-| Online list; one item | 12; 12 | overhead, year, branches + the count and the page of items; the item and one aggregate |
+| Online list; one item | 13; 13 (14 with a branch or grade: the classes) | overhead, year, branches, grades + the count and the page of items; the item and one aggregate |
 
 On a day off the home page skips the supporters and today's absences and adds one timetable query for the next school day (Thursday and Friday need no timetable query for today). Queries that have nothing to read (no absences today, nobody frequently absent, no events) are skipped.
 
@@ -177,5 +177,5 @@ Home reads today and the current month only; the attendance page at most a month
 
 * `director/tests.py`: the home page on a school day (sentences, no technical terms), before and after the grace, missing classes with and without a supporter, today's absent students by class with late apart, everything recorded; Thursday, Friday, a full and a partial closure, a weekday without lessons, before daily attendance starts, the next holiday (partial) and none, no data, no current year; the branch filter (one branch, an unknown one, links keeping it); frequent absences at and around the threshold and a student's days; the attendance page (the month clamped at the cutoff with a note, archived records never mixed in, a period before the cutoff, the presets and old parameters, daily points with a holiday never zero, a day without a sheet as a gap, class rows and labels, still in time / no lessons); the label thresholds and their settings; the execution redirect; locked query counts.
 * `director/test_access.py`: who may open each page, the redirect guarded the same way, GET only, the sidebar without the execution link.
-* `director/test_online.py`: the tabs, the branch filter, counts by class, no names or links, 404s, GET only and other roles, no current year, locked query counts.
+* `director/test_online.py`: the tabs, the branch, grade and type filters alone, together and invalid, links that keep them, counts by class, no names or links, 404s, GET only and other roles, no current year, locked query counts.
 * `attendance/test_class_days.py`: `class_day_statuses` (grace, partial closure, full closure, no lessons, Thursday / Friday, past days, clamping) and its agreement with the supervisor's overview and the engine; `planned_class_days` with preloaded closures; readers with a queryset of enrollments; `class_supervisors`.

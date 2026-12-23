@@ -791,6 +791,7 @@ After a class families want the recording, and after an exam the results. Weekly
 * The retention runs only if the school runs it; earlier database backups keep the old data until they are deleted.
 * Migration 0010 can't be reversed while cleared rows exist, and cleared data can't be brought back.
 * Parents can be added to the audience later: the student functions take a student's profile, not the logged-in user.
+* The student's calendar (Phase 3, Part B) follows the same rules, by using the same functions. It shows times and statuses and leads to the event's card; it holds no way in.
 
 ---
 

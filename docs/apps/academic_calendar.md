@@ -208,7 +208,7 @@ All dates may be `datetime.date` or `jdatetime.date`. The service works in Grego
 | `get_events(start, end, branch=None, grade=None, academic_year=None, include_inactive=False)` | events overlapping the range whose scope includes the branch/grade, scope prefetched |
 | `closing_event(date, school_class, bell=None)` | the active event closing that class at that bell (or for the whole day when `bell` is `None`), or `None` |
 | `is_closed(date, school_class, bell=None)` | `closing_event(...) is not None`. Without `bell`, only whole-day closures count |
-| `Closures.between(start, end, academic_year=None, branch=None, grade=None)` | an in-memory index of the range's active events (2–5 queries in total): `.event_for(date, school_class, bell)`, `.is_closed(...)`, `.days()` (covered working days). **Pages that check many cells must use this**, never `is_closed` per cell |
+| `Closures.between(start, end, academic_year=None, branch=None, grade=None)` | an in-memory index of the range's active events (2–5 queries in total): `.event_for(date, school_class, bell)`, `.is_closed(...)`, `.partial_event_for(date, school_class)` (a day on which only some bells are closed), `.days()` (covered working days). **Pages that check many cells must use this**, never `is_closed` per cell |
 | `parse_jalali_date(text)` | `"1405/07/12"` / `"۱۴۰۵-۷-۱۲"` → `jdatetime.date` (`ValueError` when invalid) |
 
 ### 4.2 Slots
