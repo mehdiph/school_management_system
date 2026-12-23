@@ -11,7 +11,7 @@
 
 .online-page-head { display: flex; flex-direction: column; gap: 14px; }
 .online-page-head h1 { font-size: 1.35rem; color: #2c3e50; }
-.online-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: #fff; border-radius: 15px; padding: 5px; }
+.online-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; background: #fff; border-radius: 15px; padding: 5px; }
 .online-tab {
     text-align: center;
     padding: 11px 6px;
@@ -68,9 +68,11 @@
 .online-card__title { flex: 1; min-width: 0; }
 .online-card__title h3 { font-size: 1rem; overflow-wrap: anywhere; }
 .online-card__title p { font-size: 0.8rem; color: #777; overflow-wrap: anywhere; }
+.online-card:target { outline: 3px solid var(--primary); outline-offset: 2px; scroll-margin-top: 16px; }
 /* «جدید» / «تغییر کرد: …» since the student last saw the card (Phase 2, D10). */
-.online-card__title .online-mark { display: inline-block; margin-top: 4px; font-size: 0.72rem; font-weight: 600; border-radius: 10px; padding: 2px 8px; background: var(--warning-bg); color: var(--warning-text); }
-.online-card__title .online-mark--new { background: var(--primary-lighter); color: var(--primary-darker); }
+.online-mark, .online-card__title .online-mark { display: inline-block; font-size: 0.72rem; font-weight: 600; border-radius: 10px; padding: 2px 8px; background: var(--warning-bg); color: var(--warning-text); }
+.online-card__title .online-mark { margin-top: 4px; }
+.online-mark--new, .online-card__title .online-mark--new { background: var(--primary-lighter); color: var(--primary-darker); }
 .online-card__time { font-size: 0.9rem; color: #444; }
 .online-card__time i { color: #ef7e41; }
 .online-card__countdown { font-size: 0.85rem; font-weight: 600; color: var(--primary-darker); }
@@ -182,6 +184,48 @@
     cursor: pointer;
 }
 
+/* The calendar (Phase 3, Part B): an agenda; a seven-column month from 1100px on. */
+.online-month-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.online-month-nav h2 { font-size: 1.1rem; color: #2c3e50; text-align: center; }
+.online-month-nav a { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 8px 12px; border-radius: 12px; background: #fff; font-size: 0.85rem; font-weight: 600; color: var(--primary-darker); text-decoration: none; }
+.online-month-nav a[rel="next"] { justify-self: end; }
+.online-month-today { align-self: center; padding: 8px 4px; font-size: 0.9rem; font-weight: 600; color: var(--primary-darker); }
+.online-month__weekdays { display: none; }
+.online-month__days, .online-day__items { list-style: none; margin: 0; padding: 0; }
+.online-month__days { display: flex; flex-direction: column; gap: 10px; }
+.online-day { min-width: 0; padding: 12px 14px; border-radius: 16px; background: #fff; }
+.online-day--empty { display: none; }
+.online-day--closed { background: #fdf3f3; }
+.online-day--today { outline: 2px solid var(--primary); }
+.online-day__date { font-size: 0.95rem; color: #2c3e50; }
+.online-day__today { padding: 1px 8px; border-radius: 8px; background: var(--primary); color: #fff; font-size: 0.72rem; }
+.online-day__closure { margin-top: 6px; font-size: 0.82rem; color: var(--danger-text); overflow-wrap: anywhere; }
+.online-day__items { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.online-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding: 6px 10px; border-inline-start: 4px solid var(--online-accent); border-radius: 8px; background: #fafafa; font-size: 0.88rem; }
+.online-entry--cancelled, .online-entry--ended { border-inline-start-color: #bbb; }
+.online-entry--cancelled > a:first-of-type { text-decoration: line-through; }
+.online-entry__time { font-size: 0.8rem; color: #555; }
+/* Status and marks sit beside the time, so an entry is two lines in a long month. */
+.online-entry a { order: 1; flex: 1 1 100%; min-width: 0; padding: 6px 0; font-weight: 600; color: #2c3e50; overflow-wrap: anywhere; }
+.online-entry a.online-entry__more { order: 3; flex: none; color: var(--primary-darker); font-size: 0.8rem; }
+.online-entry__note { order: 2; flex: 1 1 100%; font-size: 0.8rem; font-weight: 600; color: var(--warning-text); }
+.online-undated { margin-top: 16px; padding: 14px; border-radius: 16px; background: #fff; }
+.online-undated h2 { font-size: 1rem; color: #2c3e50; }
+
+@media (min-width: 1100px) {
+    .online-month--empty { margin-top: 12px; }
+    .online-month__weekdays, .online-month__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+    .online-month__weekdays { margin-bottom: 6px; font-size: 0.8rem; font-weight: 600; color: #666; text-align: center; }
+    .online-day { min-height: 96px; padding: 8px; border-radius: 12px; }
+    .online-day--empty { display: block; }
+    /* The column says the weekday; screen readers still hear it. */
+    .online-day__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .online-day__items { gap: 6px; }
+    .online-day .online-entry { padding: 5px 7px; font-size: 0.8rem; }
+    .online-day .online-entry a { padding: 2px 0; }
+    .online-day .online-status, .online-day .online-mark { white-space: normal; }
+}
+
 @media (min-width: 768px) {
     .online-block .online-list { grid-template-columns: repeat(2, 1fr); }
     #online-page-list .online-list { grid-template-columns: repeat(2, 1fr); }
@@ -189,6 +233,8 @@
 }
 
 @media (max-width: 640px) {
+    .online-tabs { gap: 2px; padding: 4px; }
+    .online-tab { padding: 12px 1px; font-size: 0.85rem; }
     .online-banner { flex-direction: column; }
     .online-banner__picture { width: 100%; }
     .online-banner__picture img { max-height: 180px; }

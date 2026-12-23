@@ -18,6 +18,7 @@ from academic_calendar.services import to_gregorian
 from analytics import periods
 from attendance import services as attendance
 from core.forms import ObjectChoiceField
+from online_classes.models import OnlineEvent
 
 PERIOD_CHOICES = [
     (periods.TODAY, "امروز"),
@@ -98,4 +99,41 @@ class DirectorFilterForm(forms.Form):
         start, end, clamped = daily_range(period, self.today, self.year)
         return DirectorFilters(
             year=self.year, period=period, branch=branch, start=start, end=end, clamped=clamped,
+        )
+
+
+@dataclass(frozen=True)
+class OnlineFilters(DirectorFilters):
+    """The online pages' filters (online classes Phase 3, D14): the branch, a grade and an event type."""
+
+    grade: object = None
+    event_type: str = ""
+
+    def query(self, **overrides):
+        return super().query(**{
+            "grade": self.grade.pk if self.grade else None, "type": self.event_type, "period": None, **overrides,
+        })
+
+
+class OnlineFilterForm(DirectorFilterForm):
+    grade = ObjectChoiceField(label="پایه", empty_label="همه‌ی پایه‌ها")
+    type = forms.ChoiceField(
+        label="نوع", choices=[("", "همه‌ی نوع‌ها"), *OnlineEvent.EventType.choices], required=False,
+    )
+
+    def __init__(self, data, *, grades, **kwargs):
+        data = data.copy()
+        # An unknown value is dropped without a word, like an unknown period.
+        if data.get("grade") not in {str(grade.pk) for grade in grades}:
+            data["grade"] = ""
+        if data.get("type") not in OnlineEvent.EventType.values:
+            data["type"] = ""
+        super().__init__(data, **kwargs)
+        self.fields["grade"].set_objects(grades, lambda grade: grade.name)
+        for name in ("grade", "type"):
+            self.fields[name].widget.attrs["class"] = "sv-input director-select"
+
+    def filters(self):
+        return OnlineFilters(
+            **vars(super().filters()), grade=self.cleaned_data.get("grade"), event_type=self.cleaned_data.get("type", ""),
         )

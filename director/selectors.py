@@ -33,7 +33,7 @@ from analytics.definitions import EXCUSED, LATE, rate, rounded
 from attendance import services as attendance
 from attendance.services import ClassDay
 from core.templatetags.jalali_tags import MONTHS, WEEKDAYS, fa_digits, format_jalali
-from school.models import AcademicYear, Branch, SchoolClass
+from school.models import AcademicYear, Branch, Grade, SchoolClass
 from student.models.student_enrollment import StudentEnrollment
 from supervisor.selectors import class_supervisors
 
@@ -91,16 +91,24 @@ def weekday_name(day):
     return WEEKDAYS[calendar.to_jalali(day).weekday()]
 
 
-def scope_classes(year, branch=None):
-    """The active classes of the year (in ``branch``), in school order (one query)."""
+def scope_classes(year, branch=None, grade=None):
+    """The active classes of the year (in ``branch``, of ``grade``), in school order (one query)."""
 
     classes = SchoolClass.objects.filter(year=year, is_active=True)
     if branch is not None:
         classes = classes.filter(branch=branch)
+    if grade is not None:
+        classes = classes.filter(grade=grade)
     return list(
         classes.select_related("grade", "branch")
         .order_by("branch__order", "branch_id", "grade__level", "section", "pk")
     )
+
+
+def scope_grades(year):
+    """The grades that have an active class this year (one query)."""
+
+    return list(Grade.objects.filter(pk__in=SchoolClass.objects.filter(year=year, is_active=True).values("grade")).order_by("level"))
 
 
 def _queryset(classes):

@@ -71,6 +71,15 @@ class TabTests(ClockMixin, TestCase):
     def tabs_of(self, event):
         return [tab for tab in Tab.values if self.card(event, tab)]
 
+    def test_with_tab_names_the_tab_in_tab_puts_an_event_on(self):
+        hour = timedelta(hours=1)
+        for start in (-timedelta(days=40), -timedelta(days=2), -hour / 2, hour, timedelta(hours=14), timedelta(days=3)):
+            for status in OnlineEvent.Status.values:
+                make_event(start_at=NOW + start, end_at=NOW + start + hour, status=status)
+        for event in OnlineEvent.objects.with_tab():
+            with self.subTest(start=event.start, status=event.status):
+                self.assertEqual([event.tab] if event.tab else [], self.tabs_of(event))
+
     def test_today_upcoming_and_past_by_the_clock(self):
         event = make_event(start_at=NOW + timedelta(hours=1))
         self.assertEqual(self.tabs_of(event), ["today"])

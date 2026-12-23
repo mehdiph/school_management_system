@@ -30,33 +30,50 @@ def _end_of_today():
     return to_utc(midnight)
 
 
+def _ended_since(moment):
+    return ~Q(status=OnlineEvent.Status.POSTPONED) & Q(end_at__lte=utc_now(), end_at__gt=to_utc(moment))
+
+
+def _tab_condition(tab):
+    """
+    One rule for what is on which tab (D9). The clock decides, and nothing
+    is stored; a postponed event has no time yet, so it stays in «پیش‌رو»
+    until an admin edits it.
+    """
+
+    now = utc_now()
+    end_of_today = _end_of_today()
+    postponed = Q(status=OnlineEvent.Status.POSTPONED)
+
+    if tab == Tab.TODAY:
+        return ~postponed & Q(end_at__gt=now, start_at__lt=end_of_today)
+    if tab == Tab.UPCOMING:
+        return postponed | Q(start_at__gte=end_of_today)
+    return _ended_since(now - timedelta(days=settings.ONLINE_PAST_DAYS))
+
+
 class OnlineEventQuerySet(models.QuerySet):
     def visible(self):
         return self.filter(is_active=True)
 
     def in_tab(self, tab):
-        """
-        One rule for what is on which tab (D9). The clock decides, and nothing
-        is stored; a postponed event has no time yet, so it stays in «پیش‌رو»
-        until an admin edits it.
-        """
+        return self.filter(_tab_condition(tab))
 
-        now = utc_now()
-        end_of_today = _end_of_today()
-        postponed = Q(status=OnlineEvent.Status.POSTPONED)
+    def with_tab(self):
+        """``tab``: the student's tab each event is on now, ``""`` once it is older than «گذشته» (Phase 3, D11)."""
 
-        if tab == Tab.TODAY:
-            return self.filter(~postponed, end_at__gt=now, start_at__lt=end_of_today)
-        if tab == Tab.UPCOMING:
-            return self.filter(postponed | Q(start_at__gte=end_of_today))
-        return self.ended_since(now - timedelta(days=settings.ONLINE_PAST_DAYS))
+        return self.annotate(
+            tab=Case(
+                *(When(_tab_condition(tab), then=Value(tab.value)) for tab in Tab),
+                default=Value(""),
+                output_field=models.CharField(),
+            )
+        )
 
     def ended_since(self, moment):
         """Over, and not before ``moment``: the «گذشته» tab and the archive (Phase 3, D5)."""
 
-        return self.filter(
-            ~Q(status=OnlineEvent.Status.POSTPONED), end_at__lte=utc_now(), end_at__gt=to_utc(moment)
-        )
+        return self.filter(_ended_since(moment))
 
     def current_or_coming(self):
         """Today's and upcoming events, for the dashboard: not ended, or postponed."""

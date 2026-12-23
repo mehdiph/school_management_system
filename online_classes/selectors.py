@@ -17,8 +17,9 @@ from django.http import Http404
 from django.utils import timezone
 from django.utils.http import urlencode
 
-from core.templatetags.jalali_tags import fa_digits, format_jalali
+from academic_calendar.services import Closures, date_range, to_jalali
 from core.moments import as_datetime, to_utc
+from core.templatetags.jalali_tags import WEEKDAYS, fa_digits, format_jalali
 from school.colors import is_hex_color, safe_hex
 from school.models import Subject
 from student.selectors import current_enrollment
@@ -264,13 +265,19 @@ def _attach_links(cards):
             held[link.event_id].links.append(link)
 
 
-def _cards(events, enrollment, now):
+def _marked_cards(events, now):
+    """Cards with «جدید» / «تغییر کرد» and nothing else; ``events`` come from ``changes.marks``."""
+
     cards = [EventCard(event=event, now=now) for event in events]
     for card in cards:
         if card.state != OnlineEvent.State.ENDED or card.event.is_postponed:
             card.is_new = changes.is_new(card.event, now)
             card.changed = [] if card.is_new else changes.changed_kinds(card.event)
+    return cards
 
+
+def _cards(events, enrollment, now):
+    cards = _marked_cards(events, now)
     personal = {card.event.pk: card for card in cards if card.is_personal}
     if personal:
         # One query for both kinds of row; an occurrence's own row wins over its series' row (Phase 2, D3).
@@ -438,16 +445,37 @@ def _next_month(day):
     return jdatetime.date(day.year + day.month // 12, day.month % 12 + 1, 1)
 
 
-def _archive_months(first, now):
-    """``[("1405-08", "آبان ۱۴۰۵")]`` from ``first`` to this month, newest first."""
+def _jalali_day(moment):
+    """The Jalali date of ``moment`` in Tehran."""
 
-    day = jdatetime.date.fromgregorian(date=timezone.localtime(first).date()).replace(day=1)
-    last = jdatetime.date.fromgregorian(date=timezone.localtime(now).date())
+    return to_jalali(timezone.localtime(moment).date())
+
+
+def _month_value(day):
+    return f"{day.year}-{day.month:02}"
+
+
+def _first_of_month(value):
+    """The first day of a ``_months`` value."""
+
+    return jdatetime.date(int(value[:4]), int(value[5:]), 1)
+
+
+def _starting_in_month(first):
+    """The condition for events starting in the Jalali month of ``first``, by Tehran's clock."""
+
+    return Q(start_at__gte=to_utc(_midnight(first)), start_at__lt=to_utc(_midnight(_next_month(first))))
+
+
+def _months(first, last):
+    """``[("1405-08", "آبان ۱۴۰۵")]``, from the month of ``first`` to that of ``last``."""
+
+    day = first.replace(day=1)
     months = []
     while day <= last:
-        months.append((f"{day.year}-{day.month:02}", fa_digits(f"{jdatetime.date.j_months_fa[day.month - 1]} {day.year}")))
+        months.append((_month_value(day), fa_digits(f"{jdatetime.date.j_months_fa[day.month - 1]} {day.year}")))
         day = _next_month(day)
-    return months[::-1]
+    return months
 
 
 def archive_page(student_profile, params):
@@ -464,7 +492,7 @@ def archive_page(student_profile, params):
     now = timezone.now()
     events = archived_events(enrollment, now)
     subjects = list(Subject.objects.filter(pk__in=events.order_by().values("subject")).order_by("name", "pk"))
-    months = _archive_months(archive_start(enrollment, now), now)
+    months = _months(_jalali_day(archive_start(enrollment, now)), _jalali_day(now))[::-1]
 
     filters = {}
     subject = params.get("subject", "")
@@ -474,11 +502,7 @@ def archive_page(student_profile, params):
     month = params.get("month", "")
     if month in dict(months):
         filters["month"] = month
-        first = jdatetime.date(int(month[:4]), int(month[5:]), 1)
-        events = events.filter(
-            start_at__gte=to_utc(_midnight(first)),
-            start_at__lt=to_utc(_midnight(_next_month(first))),
-        )
+        events = events.filter(_starting_in_month(_first_of_month(month)))
     if params.get("linked") == "1":
         filters["linked"] = "1"
         events = events.filter(
@@ -505,6 +529,166 @@ def archive_page(student_profile, params):
         "months": months,
         "filters": filters,
         "year": enrollment.school_class.year,
+    }
+
+
+# ----------------------------------------------------------------------
+# The calendar (Phase 3, Part B, D11-D13)
+# ----------------------------------------------------------------------
+
+def calendar_events(enrollment, now):
+    """What the student's tabs and archive hold together: the calendar shows nothing they don't."""
+
+    return audience.visible_to(
+        _events().ended_since(archive_start(enrollment, now)) | _events().current_or_coming(), enrollment
+    )
+
+
+@dataclass
+class CalendarItem:
+    """An event on the calendar: title, time and status, and where its card is."""
+
+    card: EventCard
+    has_announcement: bool = False
+    #: The archive's page (of this month) with the card, when the event is on none of the tabs.
+    archive_page: int = None
+    #: The whole day is closed for the student's class.
+    on_closed_day: bool = False
+
+    @property
+    def event(self):
+        return self.card.event
+
+    @property
+    def tab(self):
+        return self.event.tab
+
+    @property
+    def times(self):
+        """«۱۰:۰۰ تا ۱۱:۰۰»; an end on a later day is written with its date."""
+
+        start, end = timezone.localtime(self.event.start), timezone.localtime(self.event.end)
+        same_day = (end - timedelta(microseconds=1)).date() == start.date()
+        return f"{time_text(start)} تا {time_text(end) if same_day else moment_text(end)}"
+
+    @property
+    def closed_day_note(self):
+        """An event still on although school is closed (D12): say so, a family would assume it is off."""
+
+        if not (self.on_closed_day and self.event.is_scheduled):
+            return ""
+        noun = self.event.kind_noun
+        if self.card.is_info_only:  # nothing online about it
+            return f"مدرسه تعطیل است؛ این {noun} لغو نشده است"
+        if self.card.is_past:
+            return f"مدرسه تعطیل بود؛ این {noun} آنلاین برگزار شد"
+        return f"مدرسه تعطیل است؛ این {noun} آنلاین برگزار می‌شود"
+
+
+@dataclass
+class CalendarDay:
+    date: jdatetime.date
+    is_today: bool = False
+    #: The ``CalendarEvent`` closing the student's class all day, or only some of its bells.
+    closure: object = None
+    partial_closure: object = None
+    items: list = field(default_factory=list)
+
+    @property
+    def is_empty(self):
+        return not (self.items or self.closure or self.partial_closure)
+
+    @property
+    def weekday(self):
+        return WEEKDAYS[self.date.weekday()]
+
+    @property
+    def column(self):
+        """1 (Saturday) to 7."""
+
+        return self.date.weekday() + 1
+
+
+def _archive_pages(cards):
+    """
+    ``{event id: page}`` of the ended events of one month in the archive
+    filtered by that month: the same events in the same order.
+    """
+
+    ended = sorted((card for card in cards if card.is_past), key=lambda card: (card.event.end, card.event.pk), reverse=True)
+    return {card.event.pk: index // ARCHIVE_PER_PAGE + 1 for index, card in enumerate(ended)}
+
+
+def calendar_page(student_profile, month=""):
+    """
+    ``/student/online/calendar/``: one month of the student's events and of
+    their class's closures; ``Http404`` for a month outside the range. The
+    queries don't depend on the data: enrolment, events, announcements and
+    the closures with their scopes. No access row or link is read, and nothing
+    is marked as seen.
+    """
+
+    enrollment = current_enrollment(student_profile)
+    if enrollment is None:
+        return {"has_enrollment": False, "tab": "calendar", "tabs": Tab.choices}
+    now = timezone.now()
+    today = _jalali_day(now)
+    school_class = enrollment.school_class
+    months = _months(_jalali_day(archive_start(enrollment, now)), max(to_jalali(school_class.year.end_date), today))
+    labels = dict(months)
+    month = month or _month_value(today)
+    if month not in labels:
+        raise Http404
+    first = _first_of_month(month)
+    last = _next_month(first) - timedelta(days=1)
+
+    postponed = Q(status=OnlineEvent.Status.POSTPONED)
+    events = calendar_events(enrollment, now).filter(postponed | _starting_in_month(first))
+    events = events.with_tab().defer("join_url", "description").order_by("start_at", "pk")
+    cards = _marked_cards(changes.marks(events, enrollment.student_id), now)
+    # Exactly what the dashboard shows now, its limit included, so the mark never leads to nothing (D13).
+    announced = {banner.announcement.event_id for banner in banners(enrollment)}
+    archive_pages = _archive_pages(cards)
+    closures = Closures.between(
+        first, last, academic_year=school_class.year_id, branch=school_class.branch_id, grade=school_class.grade_id
+    )
+
+    days = {}
+    for gregorian in date_range(first, last):
+        day = to_jalali(gregorian)
+        days[day] = CalendarDay(
+            date=day,
+            is_today=day == today,
+            closure=closures.event_for(gregorian, school_class),
+            partial_closure=closures.partial_event_for(gregorian, school_class),
+        )
+    undated = []
+    for card in cards:
+        item = CalendarItem(card=card, has_announcement=card.event.pk in announced)
+        if card.event.is_postponed:
+            undated.append(item)
+            continue
+        day = days[_jalali_day(card.event.start)]
+        item.on_closed_day = day.closure is not None
+        if not item.tab:
+            item.archive_page = archive_pages[card.event.pk]
+        day.items.append(item)
+
+    position = [value for value, _ in months].index(month)
+    return {
+        "has_enrollment": True,
+        "tab": "calendar",
+        "tabs": Tab.choices,
+        "month": month,
+        "month_label": labels[month],
+        "month_name": jdatetime.date.j_months_fa[first.month - 1],
+        "previous_month": months[position - 1] if position else None,
+        "next_month": months[position + 1] if position + 1 < len(months) else None,
+        "this_month": _month_value(today),
+        "days": list(days.values()),
+        "is_empty_month": all(day.is_empty for day in days.values()),
+        "undated": undated,
+        "weekdays": WEEKDAYS,
     }
 
 

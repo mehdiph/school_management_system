@@ -3,7 +3,7 @@
 
 {% block heading_title %}کلاس‌های آنلاین{% endblock %}
 {% block heading %}کلاس‌های آنلاین{% endblock %}
-{% block subheading %}{% if year %}<p>{% if filters.branch %}شعبه‌ی {{ filters.branch.name }}{% else %}همه‌ی شعبه‌ها{% endif %}</p>{% endif %}{% endblock %}
+{% block subheading %}{% if year %}<p>{% if filters.branch %}شعبه‌ی {{ filters.branch.name }}{% else %}همه‌ی شعبه‌ها{% endif %}{% if filters.grade %} · {{ filters.grade.name|fa_digits }}{% endif %}</p>{% endif %}{% endblock %}
 
 {% block page %}
 <nav class="director-periods" aria-label="زمان">
@@ -23,12 +23,12 @@
           <td data-label="عنوان">{{ item.title }}</td>
           {% if is_announcements %}
           <td data-label="نمایش تا">{{ item.visible_until|jalali_datetime }}</td>
-          <td data-label="گزارش"><a class="link-action" href="{% url 'director:online_announcement' item.pk %}{% if director_query %}?{{ director_query }}{% endif %}" aria-label="گزارش {{ item.title }}">گزارش</a></td>
+          <td data-label="گزارش"><a class="link-action" href="{% url 'director:online_announcement' item.pk %}?{{ list_query }}" aria-label="گزارش {{ item.title }}">گزارش</a></td>
           {% else %}
           <td data-label="نوع">{{ item.get_event_type_display }}</td>
           <td data-label="زمان">{{ item.start_at|jalali_datetime }}</td>
           <td data-label="وضعیت">{% if item.is_scheduled %}طبق برنامه{% else %}<span class="badge badge--warning">{{ item.get_status_display }}</span>{% endif %}</td>
-          <td data-label="گزارش"><a class="link-action" href="{% url 'director:online_event' item.pk %}{% if director_query %}?{{ director_query }}{% endif %}" aria-label="گزارش {{ item.title }}">گزارش</a></td>
+          <td data-label="گزارش"><a class="link-action" href="{% url 'director:online_event' item.pk %}?{{ list_query }}" aria-label="گزارش {{ item.title }}">گزارش</a></td>
           {% endif %}
         </tr>
         {% endfor %}

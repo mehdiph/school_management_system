@@ -63,6 +63,9 @@
 /* Beside the period pills (attendance page) the branch goes to the end. */
 .director-periods + .director-branch { margin-inline-start: auto; }
 
+.director-field { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.director-branch--many .director-select { min-width: 9rem; }
+
 .director-branch label { font-weight: 600; font-size: 17px; }
 
 .director-select {
@@ -247,7 +250,10 @@
   .director .sv-card { padding: var(--space-4); }
   .director-lead__main { font-size: 21px; }
   .director-branch { margin-inline-start: 0; width: 100%; }
-  .director-select { flex: 1; min-width: 0; }
+  .director-field { flex: 1; }
+  .director-branch--many .director-field { flex-basis: 100%; }
+  .director-branch--many label { min-width: 3rem; }
+  .director-select, .director-branch--many .director-select { flex: 1; min-width: 0; }
   .director-days { padding-inline-start: var(--space-3); }
   .director-row .badge { margin-inline-start: 0; }
   .director-chart__canvas { height: 240px; }

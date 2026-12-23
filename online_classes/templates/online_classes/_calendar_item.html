@@ -1,0 +1,12 @@
+{% comment %}One event on the calendar: title, time and status, never a link or a credential (Phase 3, D11). Leads to its card.{% endcomment %}
+{% with event=item.event card=item.card %}
+<li class="online-entry online-entry--{{ card.status_kind }}" style="--online-accent: {{ card.accent }}">
+  {% if not event.is_postponed %}<span class="online-entry__time">{{ item.times }}</span>{% endif %}
+  <a href="{% if item.tab %}{% url 'online_classes:online' %}?tab={{ item.tab }}{% else %}{% url 'online_classes:archive' %}?month={{ month }}&amp;page={{ item.archive_page }}{% endif %}#event-{{ event.pk }}">{{ event.title }}</a>
+  {% if card.status_kind != "upcoming" %}<span class="online-status online-status--{{ card.status_kind }}">{{ card.status_label }}</span>{% endif %}
+  {% if card.is_new %}<span class="online-mark online-mark--new">جدید</span>
+  {% elif card.changed %}<span class="online-mark">تغییر کرد: {{ card.changed_text }}</span>{% endif %}
+  {% if item.closed_day_note %}<span class="online-entry__note">{{ item.closed_day_note }}</span>{% endif %}
+  {% if item.has_announcement %}<a class="online-entry__more" href="{% url 'student:dashboard' %}">اطلاعیه دارد</a>{% endif %}
+</li>
+{% endwith %}

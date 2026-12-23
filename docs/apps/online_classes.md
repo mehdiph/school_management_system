@@ -1,12 +1,12 @@
 # Online classes and announcements (`online_classes`)
 
-Phases 1 and 2, and Part A of Phase 3. The admin schedules online classes and exams, weekly series of classes and
+Phases 1 to 3. The admin schedules online classes and exams, weekly series of classes and
 announcements; students, and in practice their parents, see them in the student panel. There is no
 sending of any kind (no SMS, email or push) and no platform API. Phase 2 adds student groups, weekly
 series that follow the school calendar, «جدید» / «تغییر کرد» marks, a counted join link and
 acknowledged announcements (§10), and lets teachers and supporters schedule for their own classes from their own
 panels (§11). Phase 3, Part A adds recordings, «کارنامه», an archive for the year and the clearing of old personal data
-(§12). The rules are in ADR-027 to ADR-030; the plans are `docs/plans/2026-11-online-classes-plan.md`,
+(§12), and Part B a calendar for students (§13). The rules are in ADR-027 to ADR-030; the plans are `docs/plans/2026-11-online-classes-plan.md`,
 `docs/plans/2026-11-online-classes-phase2-plan.md` and `docs/plans/2026-12-online-classes-phase3-plan.md`.
 
 **No fields of study (D6).** The school has grades 1–6 and no fields of study. There is no `Track`
@@ -133,6 +133,7 @@ and a refresh link. Buttons are plain `<a target="_blank" rel="noopener noreferr
 | `/student/online/?tab=today\|upcoming\|past` | `online_classes:online_page` | `student_required`, `never_cache`; `?partial=1` returns the list |
 | `/student/online/<id>/join/` | `online_classes:join` | «ورود» (§10.5): the link, or back to the page with why; `?test=1` for «آزمایش ورود» |
 | `/student/online/archive/?subject=&month=&linked=1&page=` | `online_classes:archive` | The year's ended events (§12.2) |
+| `/student/online/calendar/?month=1405-08` | `online_classes:calendar` | A month of events and closures (§13) |
 | `/student/online/links/<id>/` | `online_classes:link` | A recording or «کارنامه» (§12.2) |
 | `POST /student/announcements/<id>/dismiss/` | `online_classes:dismiss_announcement` | CSRF-protected; 403 for urgent or non-dismissible, or while waiting for «متوجه شدم»; 404 outside the student's audience; idempotent; works without JS |
 | `POST /student/announcements/<id>/ack/` | `online_classes:acknowledge_announcement` | «متوجه شدم» (§10.6); 404 outside the audience or without `requires_ack`; idempotent |
@@ -594,3 +595,27 @@ before it is cleared.
 - An Excel preview nobody confirmed stays in the session table, encrypted, and the page refuses it after 30 minutes.
   `python manage.py clearsessions` removes expired sessions.
 - The filled Excel files on staff computers.
+
+## 13. Phase 3, Part B: the calendar (`selectors.calendar_page`)
+
+`/student/online/calendar/?month=1405-08`: plain GET, no JS, `never_cache`. No migration, setting or permission.
+
+- **Which events:** `calendar_events`, made of the tabs' and the archive's own query methods, the audience rule and
+  `archive_start`. A test compares the calendar's events with those of the three tabs and the archive.
+- **Which months:** from the month of `archive_start` to the end of the student's academic year, or this month if that is
+  later. Any other value is a 404.
+- **Which day:** the day an event starts, in Tehran. An end on a later day is written with its date.
+- **What an entry shows:** title, time, status and the marks. The link, description and access rows aren't read at all.
+  Marks are shown, but only the student page clears them.
+- **Postponed events** have no date; they are listed under every month.
+- **Where an entry leads:** `#event-<id>`, on the tab it is on now (`OnlineEventQuerySet.with_tab`, the rule of `in_tab`),
+  or in the archive filtered by that month, on the page that has it (`_archive_pages`). **If the archive's order, page
+  size or month filter changes, `_archive_pages` must change with it;** a test opens every link.
+- **«اطلاعیه دارد»** appears only for a banner the dashboard shows this student now (`banners`, its limit included), and
+  leads there.
+- **Closures:** `Closures` for the student's own class, with the type in words. Some bells only: «بخشی از روز تعطیل است»
+  (`Closures.partial_event_for`). A Thursday or Friday never shows one.
+- **Still on, on a day closed all day:** «مدرسه تعطیل است؛ این کلاس آنلاین برگزار می‌شود»; once it is over, «مدرسه تعطیل بود؛ …
+  برگزار شد». An event without a link («فقط اطلاع‌رسانی») isn't online, so it says «… لغو نشده است».
+- **Queries:** 19 at most for the whole page, 16 when the month has no closure (locked in `test_calendar.py`).
+- **Layout:** one list of days. From 1100 px a seven-column month from Saturday; below that an agenda without the empty days.
