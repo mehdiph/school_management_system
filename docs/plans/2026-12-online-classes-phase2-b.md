@@ -18,6 +18,11 @@ list, import and saving were moved into plain functions first and are shared, no
 superuser); items shared between a class's teachers; a warning instead of an error for an imported code outside the
 audience (it would print the name).
 
+**Fixed after review:** the first version of «گزارش کلاس‌های من» ignored D28's time range and listed every event by
+`-start_at`, so a weekly series put its farthest session first and today's class on the last page. Events are now on the
+student tabs (today by default, upcoming, past), and the tab is kept in the page links and through a report back to the
+list. The announcements list and an event's own report page have no time limit, as approved.
+
 ## 2. Files changed / added
 
 | Area | Files |
@@ -64,8 +69,9 @@ Approved: D16–D28. Resolved during the work, all consistent with the plan:
 
 ## 7. Tests
 
-95 new tests: scope and ownership (19), pages and forged fields (31), student list and exclusions (10), personal rows,
-import and secrets (15), reports on others' items (11), director (9). The access tests walk the URLconf, so a new page
+101 new tests: scope and ownership (19), pages and forged fields (31), student list and exclusions (10), personal rows,
+import and secrets (15), reports on others' items (17, six of them on
+the time tabs with a long series), director (9). The access tests walk the URLconf, so a new page
 can't be left out. The audience matrix now checks a third direction (class to items) and groups. Three existing test
 modules changed only an import path or a patch target.
 
@@ -76,6 +82,9 @@ modules changed only an import path or a patch target.
 
 `677dbc3` was pushed with one failing test: its locked query count was taken on a cold first request. `fc872b8`, the next
 commit, fixes the test; the page itself was right.
+
+After the review fix (time tabs), only `online_classes` was run again, on SQLite: 522 OK. The full PostgreSQL run above
+is from before it.
 
 **Browser check** (headless Chrome, 1280 and 375 px, scratch SQLite copy): every new page in both shells and the
 director's. No sideways scroll. It caught two bugs, both fixed: a stray «تا» at the top of the event list, and an empty

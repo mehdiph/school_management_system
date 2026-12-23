@@ -12,6 +12,13 @@
   <a class="{{ ui.small }}{% if about == 'announcement' %} om-current{% endif %}" href="?about=announcement"{% if about == 'announcement' %} aria-current="true"{% endif %}>اطلاعیه‌های «متوجه شدم»</a>
 </nav>
 {% endif %}
+{% if about == 'event' %}
+<nav class="{{ ui.tabs }}" aria-label="زمان">
+  {% for key, label in tabs %}
+  <a class="{{ ui.tab }}{% if key == tab %} {{ ui.current }}{% endif %}" href="?tab={{ key }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
 <section class="{{ ui.card }}" aria-label="گزارش‌ها">
   {% if page.object_list %}
   <ul class="om-list">
@@ -19,7 +26,7 @@
     <li class="om-item">
       {% if about == 'event' %}
       <div class="om-item__main">
-        <a class="om-item__title" href="{% url 'online_manage:report_event' item.pk %}">{{ item.title }}</a>
+        <a class="om-item__title" href="{% url 'online_manage:report_event' item.pk %}?tab={{ tab }}">{{ item.title }}</a>
         <span class="om-item__badges"><span class="{{ ui.badge }}">{{ item.get_event_type_display }}</span>{% if not item.is_scheduled %}<span class="{{ ui.badge_warn }}">{{ item.get_status_display }}</span>{% endif %}</span>
       </div>
       <p class="om-item__meta">{% if item.subject %}{{ item.subject.name }} · {% elif item.class_subject %}{{ item.class_subject.subject.name }} · {% endif %}{{ item.start_at|jalali_datetime }}</p>

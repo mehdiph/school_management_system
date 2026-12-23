@@ -490,6 +490,10 @@ occurrences included.
 - **Which items:** a supporter sees all such events, and announcements that ask for «متوجه شدم». A teacher sees events
   only: one with a subject (its own, or its class subject's) only in classes where they teach that subject; one without
   a subject in all their classes.
+- **Time range:** events are on the student page's tabs (`OnlineEventQuerySet.in_tab`, `?tab=`): `today` (default, also
+  for an unknown value) and `upcoming`, nearest first, and `past` (`ONLINE_PAST_DAYS`), newest first. The tab is kept in
+  the page links, and through a report back to the list. Announcements have no tabs, and an event's own report page has
+  no time limit.
 - **What:** the list, counts, names and Excel of the students of their own classes. No edit, exclusion, access rows (not
   even how many are missing), join link or secret.
 - `PanelScope.report_class_ids(item)` gives the classes shown, and `reported_items` is the same rule as one query.

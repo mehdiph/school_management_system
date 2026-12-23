@@ -23,6 +23,7 @@ from . import audience, changes, importer, permissions, reports, services
 from .import_template import build_template
 from .manage_forms import AccessForm, AnnouncementForm, EventForm
 from .models import Announcement, OnlineEvent, OnlineEventAccess
+from .models.event import Tab
 
 ITEMS_PER_PAGE = 20
 #: A longer posted id can't be a row's, and SQLite refuses to compare it.
@@ -285,20 +286,32 @@ def access_import(request, pk):
 REPORTED = {"event": OnlineEvent, "announcement": Announcement}
 
 
+def _clean_tab(request):
+    tab = request.GET.get("tab")
+    return tab if tab in Tab.values else Tab.TODAY.value
+
+
 @panel_page
 @require_GET
 def report_list(request):
-    """Every item that reaches the author's classes; announcements only for a supporter."""
+    """
+    Every item that reaches the author's classes: events on the student page's
+    tabs (``in_tab``), nearest first; announcements only for a supporter.
+    """
 
     scope = request.panel_scope
     about = "announcement" if request.GET.get("about") == "announcement" and not scope.is_teacher else "event"
     items = permissions.reported_items(scope, REPORTED[about])
     if about == "event":
-        items = items.select_related("subject", "class_subject__subject").order_by("-start_at", "-pk")
+        tab = _clean_tab(request)
+        order = ("-start_at", "-pk") if tab == Tab.PAST else ("start_at", "pk")
+        items = items.in_tab(tab).select_related("subject", "class_subject__subject").order_by(*order)
     else:
+        tab = ""
         items = items.order_by("-visible_from", "-pk")
     return _render(request, "report_list", {
-        "section": "reports", "about": about, "page": Paginator(items, ITEMS_PER_PAGE).get_page(request.GET.get("page")),
+        "section": "reports", "about": about, "tab": tab, "tabs": Tab.choices,
+        "page": Paginator(items, ITEMS_PER_PAGE).get_page(request.GET.get("page")),
     })
 
 
@@ -308,13 +321,15 @@ def report(request, about, pk):
     """
     One item's report on the author's own classes: counts, names and Excel,
     nothing else. No access rows, not even how many are missing: those belong
-    to whoever made the item.
+    to whoever made the item. No time limit: ``?tab=`` is only the list's tab,
+    kept for the way back.
     """
 
     scope = request.panel_scope
     item = get_object_or_404(permissions.reported_items(scope, REPORTED[about]), pk=pk)
     listed = reports.StudentList(
         item, request.GET, tracking=_tracking(item), class_ids=scope.report_class_ids(item), national_code=False,
+        keep={"tab": _clean_tab(request)} if about == "event" else None,
     )
     if listed.tracking and request.GET.get("export") == "xlsx":
         return listed.export()

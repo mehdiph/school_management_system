@@ -4,8 +4,11 @@ for the author's own classes only, read-only, and never anything else about
 the item. Which items count is tested in ``test_permissions``.
 """
 
+from datetime import timedelta
 from io import BytesIO
 
+import jdatetime
+from django.conf import settings
 from django.test import TestCase
 from openpyxl import load_workbook
 
@@ -145,6 +148,85 @@ class ReportPageTests(PanelPageBase, TestCase):
         self.login(self.teacher)
         self.assertEqual(self.client.get(url("report_announcement", banner.pk)).status_code, 404)
         self.assertNotContains(self.client.get(url("reports") + "?about=announcement"), banner.title)
+
+    # ------------------------------------------------------------ time range
+
+    def long_series(self):
+        """Every school day from two months ago to four months ahead; today's class is at 16:00."""
+
+        series = make_series(
+            self.year, {"classes": [self.class_a1]}, weekdays="01234",
+            start_date=jdatetime.date(1405, 7, 1), end_date=jdatetime.date(1405, 12, 20),
+        )
+        sync_series(series)
+        # Generation skips dates that have passed: make the past ones as they would be by now.
+        for days in range(1, 40):
+            make_event({"classes": [self.class_a1]}, title="گذشته", start_at=NOW - timedelta(days=days),
+                       end_at=NOW - timedelta(days=days) + timedelta(hours=1))
+        return series
+
+    def listed(self, query=""):
+        page = self.client.get(url("reports") + query)
+        return page, list(page.context["page"])
+
+    def test_todays_class_comes_first_in_a_long_series(self):
+        self.long_series()
+        for user in (self.teacher, self.supporter):
+            self.login(user)
+            page, items = self.listed()
+            self.assertEqual([i.start for i in items], [NOW + timedelta(hours=6)])
+            self.assertEqual(page.context["tab"], "today")
+
+    def test_upcoming_is_nearest_first_and_past_newest_first(self):
+        self.long_series()
+        self.login(self.supporter)
+        page, upcoming = self.listed("?tab=upcoming")
+        self.assertEqual(upcoming[0].start, NOW + timedelta(days=1, hours=6))
+        self.assertEqual([i.start for i in upcoming], sorted(i.start for i in upcoming))
+        self.assertGreater(page.context["page"].paginator.num_pages, 1)
+        _, second = self.listed("?tab=upcoming&page=2")
+        self.assertGreater(second[0].start, upcoming[-1].start)
+
+        _, past = self.listed("?tab=past")
+        self.assertEqual(past[0].start, NOW - timedelta(days=1))
+        self.assertEqual([i.start for i in past], sorted((i.start for i in past), reverse=True))
+        self.assertTrue(all(i.end > NOW - timedelta(days=settings.ONLINE_PAST_DAYS) for i in past))
+
+    def test_an_unknown_tab_is_today(self):
+        self.long_series()
+        self.login(self.supporter)
+        for query in ("?tab=nonsense", "?tab=", "?tab=announcements"):
+            page, items = self.listed(query)
+            self.assertEqual((page.context["tab"], len(items)), ("today", 1))
+        page = self.client.get(url("report_event", items[0].pk) + "?tab=<b>")
+        self.assertContains(page, url("reports") + '?tab=today"')
+
+    def test_the_tab_survives_pages_and_the_way_back(self):
+        self.long_series()
+        self.login(self.supporter)
+        page, items = self.listed("?tab=upcoming")
+        self.assertContains(page, 'href="?tab=upcoming&amp;page=2"')
+        report = url("report_event", items[0].pk) + "?tab=upcoming"
+        self.assertContains(page, f'href="{report}"')
+        page = self.client.get(report + "&q=x")
+        self.assertContains(page, f'href="{url("reports")}?tab=upcoming"')
+        self.assertContains(page, '<input type="hidden" name="tab" value="upcoming">', html=True)
+        self.assertContains(page, 'href="?tab=upcoming"')  # clearing the filters
+        self.assertContains(page, 'href="?tab=upcoming&amp;q=x&amp;export=xlsx"')
+
+    def test_an_events_own_report_has_no_time_limit(self):
+        old = make_event({"classes": [self.class_a1]}, start_at=NOW - timedelta(days=90), end_at=NOW - timedelta(days=89))
+        self.login(self.supporter)
+        self.assertNotIn(old, self.listed("?tab=past")[1])
+        self.assertEqual(self.students_of(self.client.get(url("report_event", old.pk))), {self.student_a1})
+
+    def test_the_announcements_list_has_no_tabs(self):
+        old = make_announcement(requires_ack=True, visible_from=NOW - timedelta(days=90), visible_until=NOW - timedelta(days=80))
+        self.login(self.supporter)
+        page, items = self.listed("?about=announcement&tab=upcoming")
+        self.assertEqual(items, [old])
+        self.assertNotContains(page, "?tab=")
+        self.assertContains(self.client.get(url("report_announcement", old.pk)), url("reports") + '?about=announcement"')
 
     def test_the_list_does_not_grow_with_items(self):
         self.login(self.teacher)

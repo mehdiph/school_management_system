@@ -13,6 +13,7 @@
   </p>
   {% if tracking.note %}<p class="{{ ui.muted }}">{{ tracking.note }}</p>{% endif %}
   <form method="get" class="om-filters" role="search">
+    {% for name, value in keep.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <div class="{{ ui.field }}">
       <label class="{{ ui.label }}" for="om-q">جستجو</label>
       <input class="{{ ui.input }}" id="om-q" type="search" name="q" value="{{ query }}" placeholder="نام یا کد دانش‌آموزی" dir="auto">
@@ -48,7 +49,7 @@
     {% endif %}
     <div class="om-actions">
       <button type="submit" class="{{ ui.primary }}">نمایش</button>
-      {% if query or class_id or access_filter or tracked_filter %}<a class="{{ ui.link }}" href="?">پاک کردن فیلترها</a>{% endif %}
+      {% if query or class_id or access_filter or tracked_filter %}<a class="{{ ui.link }}" href="{{ reset_url }}">پاک کردن فیلترها</a>{% endif %}
       {% if export_url %}<a class="{{ ui.btn }}" href="{{ export_url }}">خروجی اکسل</a>{% endif %}
     </div>
   </form>

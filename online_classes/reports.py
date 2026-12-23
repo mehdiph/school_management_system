@@ -101,13 +101,15 @@ class StudentList:
     filtered by the page's GET ``params``: ``q``, ``class``, ``access``,
     ``tracked`` and ``p``. Every query and count stays inside the scope.
     ``event`` (a personal event or series) adds the access row of each student;
-    ``national_code`` allows searching and exporting it.
+    ``national_code`` allows searching and exporting it. ``keep``: the page's
+    own GET values (not filters), carried through its links and filter form.
     """
 
     def __init__(self, item, params, *, event=None, tracking=None, branch_ids=None, class_ids=None,
-                 national_code=True):
+                 national_code=True, keep=None):
         self.item, self.event, self.tracking = item, event, tracking
         self.national_code = national_code
+        self.keep = keep or {}
         tracked = tracking.rows if tracking else None
         self.counts = audience.breakdown(item, branch_ids, event, tracked=tracked, class_ids=class_ids)
         enrollments = audience.students(
@@ -184,7 +186,7 @@ class StudentList:
             lines.append(line)
 
         def page_url(number):
-            return "?" + urlencode({**self.filters, "p": number})
+            return "?" + urlencode({**self.keep, **self.filters, "p": number})
 
         return {
             "item": self.item,
@@ -199,7 +201,9 @@ class StudentList:
             "access_filter": self.access_filter,
             "tracking": self.tracking,
             "tracked_filter": self.tracked_filter,
-            "export_url": "?" + urlencode({**self.filters, "export": "xlsx"}) if self.tracking else "",
+            "export_url": "?" + urlencode({**self.keep, **self.filters, "export": "xlsx"}) if self.tracking else "",
+            "keep": self.keep,
+            "reset_url": "?" + urlencode(self.keep),
         }
 
     def export(self):
