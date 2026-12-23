@@ -1,0 +1,24 @@
+{% extends "teacher/base.html" %}
+{% load static %}
+{# «کلاس‌های آنلاین» in the teacher panel's shell. The supporter's is _panel.html; both have the same blocks. #}
+
+{% block title %}{% block heading_title %}کلاس‌های آنلاین{% endblock %} | پنل معلم{% endblock %}
+{% block page_title %}کلاس‌های آنلاین{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{% static 'online_classes/css/manage.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="om">
+    <header class="ui-page-head">
+        <div>
+            <h1 class="ui-page-head__title">{% block heading %}{% endblock %}</h1>
+            <p class="ui-page-head__subtitle">{% block subheading %}{% endblock %}</p>
+        </div>
+        <div class="ui-page-head__actions">{% block head_actions %}{% endblock %}</div>
+    </header>
+    {% include "online_classes/manage/_nav.html" %}
+    {% block page %}{% endblock %}
+</div>
+{% endblock %}

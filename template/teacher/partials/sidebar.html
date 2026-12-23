@@ -66,6 +66,16 @@
                     <span class="ui-nav__label">گزارش‌ها</span>
                 </a>
             </li>
+            <li>
+                {% if rm.app_name == 'online_manage' %}
+                <a class="ui-nav__item is-active" aria-current="page" href="{% url 'online_manage:events' %}" title="کلاس‌های آنلاین">
+                {% else %}
+                <a class="ui-nav__item" href="{% url 'online_manage:events' %}" title="کلاس‌های آنلاین">
+                {% endif %}
+                    <svg class="ui-icon" aria-hidden="true"><use href="#i-device"></use></svg>
+                    <span class="ui-nav__label">کلاس‌های آنلاین</span>
+                </a>
+            </li>
             {# Blog authors only; blog_can_write is lazy (blog.context_processors). #}
             {% if blog_can_write %}
             <li>

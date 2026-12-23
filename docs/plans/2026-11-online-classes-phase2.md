@@ -1,7 +1,8 @@
 # Report: online classes Phase 2, Part A (groups, weekly series, changes, opens, acknowledgements)
 
 **Status:** committed on `feature/online-phase2-a` (from `main` at `c3ede08`) in five commits, one per step (see the
-plan's §5). **Merged into `main` and pushed on 2026-12-23, not deployed.** Part B (§6) is not started.
+plan's §5). **Merged into `main` and pushed on 2026-12-23, not deployed.** Part B (§6) has its
+own report, `docs/plans/2026-12-online-classes-phase2-b.md`.
 Three follow-up fixes (`fix/online-phase2-followups`: duplicating an occurrence, the badge's 7 days, the blog sitemap
 test) were reviewed, **merged into `main` and pushed on 2026-12-23, not deployed**; no migration. Plan:
 `docs/plans/2026-11-online-classes-phase2-plan.md` (approved 2026-11-17 with D3 extended and D4, D12 and D13 changed).

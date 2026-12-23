@@ -1,0 +1,109 @@
+{% load jalali_tags %}
+{% comment %}
+  reports.StudentList in a panel: counts, filters, list, pages and the Excel
+  link, all plain GET. The author's own item adds «نشان نده» (exclude_url) and
+  the access rows (by name of field only, never a value); the read-only
+  reports (D28) pass neither.
+{% endcomment %}
+<section class="{{ ui.card }}" aria-label="خلاصه و فیلتر">
+  <p class="om-summary">
+    <strong>{{ counts.total|fa_digits }}</strong> دانش‌آموز
+    {% if counts.with_access %} · {{ counts.with_row|fa_digits }} با اطلاعات ورود · <strong>{{ counts.missing|fa_digits }}</strong> بدون اطلاعات ورود{% endif %}
+    {% if tracking %} · <strong>{{ counts.done|fa_digits }}</strong> {{ tracking.done_label }} · {{ counts.not_done|fa_digits }} {{ tracking.not_done_label }}{% endif %}
+  </p>
+  {% if tracking.note %}<p class="{{ ui.muted }}">{{ tracking.note }}</p>{% endif %}
+  <form method="get" class="om-filters" role="search">
+    {% for name, value in keep.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <div class="{{ ui.field }}">
+      <label class="{{ ui.label }}" for="om-q">جستجو</label>
+      <input class="{{ ui.input }}" id="om-q" type="search" name="q" value="{{ query }}" placeholder="نام یا کد دانش‌آموزی" dir="auto">
+    </div>
+    <div class="{{ ui.field }}">
+      <label class="{{ ui.label }}" for="om-class">کلاس</label>
+      <select class="{{ ui.input }}" id="om-class" name="class">
+        <option value="">همه‌ی کلاس‌ها</option>
+        {% for row in counts.classes %}
+        <option value="{{ row.class_id }}"{% if class_id == row.class_id|stringformat:"d" %} selected{% endif %}>{{ row.label|fa_digits }} ({{ row.total|fa_digits }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% if event %}
+    <div class="{{ ui.field }}">
+      <label class="{{ ui.label }}" for="om-access">اطلاعات ورود</label>
+      <select class="{{ ui.input }}" id="om-access" name="access">
+        <option value="">همه</option>
+        <option value="with"{% if access_filter == "with" %} selected{% endif %}>دارد</option>
+        <option value="without"{% if access_filter == "without" %} selected{% endif %}>ندارد</option>
+      </select>
+    </div>
+    {% endif %}
+    {% if tracking %}
+    <div class="{{ ui.field }}">
+      <label class="{{ ui.label }}" for="om-tracked">{{ tracking.done_label }}</label>
+      <select class="{{ ui.input }}" id="om-tracked" name="tracked">
+        <option value="">همه</option>
+        <option value="done"{% if tracked_filter == "done" %} selected{% endif %}>{{ tracking.done_label }}</option>
+        <option value="not"{% if tracked_filter == "not" %} selected{% endif %}>{{ tracking.not_done_label }}</option>
+      </select>
+    </div>
+    {% endif %}
+    <div class="om-actions">
+      <button type="submit" class="{{ ui.primary }}">نمایش</button>
+      {% if query or class_id or access_filter or tracked_filter %}<a class="{{ ui.link }}" href="{{ reset_url }}">پاک کردن فیلترها</a>{% endif %}
+      {% if export_url %}<a class="{{ ui.btn }}" href="{{ export_url }}">خروجی اکسل</a>{% endif %}
+    </div>
+  </form>
+</section>
+
+<section class="{{ ui.card }}" aria-label="دانش‌آموزان">
+  <p class="{{ ui.muted }}">{{ page.paginator.count|fa_digits }} نتیجه{% if page.paginator.num_pages > 1 %}؛ صفحه‌ی {{ page.number|fa_digits }} از {{ page.paginator.num_pages|fa_digits }}{% endif %}</p>
+  {% if lines %}
+  <div class="om-table-wrap">
+    <table class="{{ ui.table }}">
+      <thead>
+        <tr>
+          <th scope="col">دانش‌آموز</th>
+          <th scope="col">کد دانش‌آموزی</th>
+          <th scope="col">کلاس</th>
+          {% if event %}<th scope="col">اطلاعات ورود</th>{% endif %}
+          {% for name, label in tracking.fields %}<th scope="col">{{ label }}</th>{% endfor %}
+          {% if exclude_url %}<th scope="col">نمایش</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in lines %}{% with enrollment=line.enrollment %}
+        <tr>
+          <td data-label="دانش‌آموز">{{ enrollment.student.user.get_full_name }}</td>
+          <td data-label="کد دانش‌آموزی"><bdi>{{ enrollment.student.student_code|default:"—" }}</bdi></td>
+          <td data-label="کلاس">{{ enrollment.school_class.grade.name }} {{ enrollment.school_class.section|fa_digits }}</td>
+          {% if event %}
+          <td data-label="اطلاعات ورود">
+            {% if line.row %}<span>{% if line.row_url %}<a class="{{ ui.link }}" href="{{ line.row_url }}">{{ line.stored }}</a>{% else %}{{ line.stored }}{% endif %}</span>
+            {% else %}<span><span class="{{ ui.badge_warn }}">ندارد</span>{% if line.add_url %} <a class="{{ ui.link }}" href="{{ line.add_url }}">افزودن</a>{% endif %}</span>{% endif %}
+          </td>
+          {% endif %}
+          {% for cell in line.tracked_cells %}<td data-label="{{ cell.0 }}">{{ cell.1|default:"—" }}</td>{% endfor %}
+          {% if exclude_url %}
+          <td data-label="نمایش">
+            <form method="post" action="{{ exclude_url }}">
+              {% csrf_token %}
+              <input type="hidden" name="student" value="{{ enrollment.student_id }}">
+              <button class="{{ ui.small }}" name="action" value="exclude" aria-label="نشان نده به {{ enrollment.student.user.get_full_name }}">نشان نده</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endwith %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="{{ ui.empty }}"><p>دانش‌آموزی پیدا نشد.</p></div>
+  {% endif %}
+</section>
+{% if previous_url or next_url %}
+<nav class="om-pages" aria-label="صفحه‌ها">
+  {% if previous_url %}<a class="{{ ui.small }}" href="{{ previous_url }}" rel="prev">صفحه‌ی قبل</a>{% endif %}
+  {% if next_url %}<a class="{{ ui.small }}" href="{{ next_url }}" rel="next">صفحه‌ی بعد</a>{% endif %}
+</nav>
+{% endif %}

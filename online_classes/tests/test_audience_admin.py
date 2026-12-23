@@ -201,7 +201,7 @@ class ListPageTests(AdminBase, TestCase):
     def test_pagination_keeps_the_filters(self):
         for _ in range(3):
             self.enrol(self.class_a1)
-        with patch("online_classes.admin.STUDENTS_PER_PAGE", 2):
+        with patch("online_classes.reports.STUDENTS_PER_PAGE", 2):
             first = self.client.get(students_url(self.event, access="without", q=""))
             self.assertEqual(len(first.context["lines"]), 2)
             self.assertIn("access=without", first.context["next_url"])

@@ -138,12 +138,17 @@ def reached_enrollments(item):
 # The admin's summary and lists: aggregated in the database, scoped (D1)
 # ----------------------------------------------------------------------
 
-def _scoped(item, branch_ids):
-    """``reached_enrollments`` limited to ``branch_ids``; ``None`` means every branch (a superuser)."""
+def _scoped(item, branch_ids, class_ids=None):
+    """
+    ``reached_enrollments`` limited to ``branch_ids`` and ``class_ids`` (a panel's
+    classes); ``None`` means no limit (every branch: a superuser).
+    """
 
     enrollments = reached_enrollments(item)
     if branch_ids is not None:
         enrollments = enrollments.filter(school_class__branch__in=branch_ids)
+    if class_ids is not None:
+        enrollments = enrollments.filter(school_class__in=class_ids)
     return enrollments
 
 
@@ -169,6 +174,10 @@ class ClassCount:
     @property
     def label(self):
         return f"{self.grade} {self.section} · {self.branch}"
+
+    @property
+    def not_done(self):
+        return self.total - self.done
 
 
 @dataclass
@@ -200,7 +209,7 @@ class Breakdown:
         return self.total - self.done
 
 
-def breakdown(item, branch_ids=None, event=None, tracked=None):
+def breakdown(item, branch_ids=None, event=None, tracked=None, class_ids=None):
     """
     One aggregate query, whatever the audience size. ``event``: a personal
     event or series, to count who has no access row (an occurrence counts its
@@ -215,7 +224,7 @@ def breakdown(item, branch_ids=None, event=None, tracked=None):
     if tracked is not None:
         counts["done"] = Count("pk", filter=Q(Exists(tracked.filter(student=OuterRef("student_id")))))
     rows = (
-        _scoped(item, branch_ids)
+        _scoped(item, branch_ids, class_ids)
         .order_by()
         .values(
             "school_class_id", "school_class__grade__name", "school_class__grade__level", "school_class__section",
@@ -245,7 +254,7 @@ def breakdown(item, branch_ids=None, event=None, tracked=None):
     )
 
 
-def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=()):
+def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=(), class_ids=None):
     """
     The list page's enrolments, ordered by class and name. With ``event``, each
     carries ``access_id`` (its row, or ``None``), so a page costs no query per
@@ -253,7 +262,7 @@ def students(item, branch_ids=None, event=None, tracked=None, tracked_fields=())
     ``tracked_<field>`` for every one of ``tracked_fields``, ``None`` without a row.
     """
 
-    enrollments = _scoped(item, branch_ids).order_by(
+    enrollments = _scoped(item, branch_ids, class_ids).order_by(
         "school_class__grade__level", "school_class__section", "school_class__branch__order",
         "student__user__last_name", "student__user__first_name", "pk",
     )
@@ -337,6 +346,68 @@ def wholly_within(queryset, branch_ids):
         ~Exists(_rows(model, "groups").exclude(studentgroup__branch__in=branch_ids)),
         ~Exists(_rows(model, "students").filter(~Exists(_student_in_branches(branch_ids)))),
         ~Exists(_rows(model, "excluded_students").filter(~Exists(_student_in_branches(branch_ids)))),
+    )
+
+
+def wholly_within_classes(queryset, class_ids):
+    """
+    Items a panel author may change (Phase 2, D21): classes only, at least one,
+    all of them in ``class_ids``. Excluded students don't matter here: an
+    exclusion only takes people away.
+    """
+
+    model = queryset.model
+    return queryset.filter(
+        _exists(model, "classes"),
+        *(~_exists(model, name) for name in POSITIVE_TARGET_FIELDS if name != "classes"),
+        ~Exists(_rows(model, "classes").exclude(schoolclass__in=class_ids)),
+        is_whole_school=False,
+    )
+
+
+def reaches_classes(model, class_ids):
+    """
+    A condition on ``model``'s items: at least one current student of
+    ``class_ids`` receives it (Phase 2, D28), by the rule at the top of this
+    module. ``reached_enrollments`` limited to these classes isn't empty exactly
+    when this holds, and a test keeps it so.
+    """
+
+    def rows(name, **lookups):  # the outer item's rows, seen from an enrolment
+        through = getattr(model, name).through
+        return Exists(through.objects.filter(**{model._meta.model_name: OuterRef(OuterRef("pk")), **lookups}))
+
+    in_group = _usable_group_members().filter(
+        studentprofile_id=OuterRef(OuterRef("student_id"))
+    ).values("studentgroup_id")
+    in_branch = Q(rows("branches", branch_id=OuterRef("school_class__branch_id")))
+    in_grade = Q(rows("grades", grade_id=OuterRef("school_class__grade_id")))
+
+    receiving = StudentEnrollment.objects.current().filter(school_class__in=class_ids).exclude(
+        rows("excluded_students", studentprofile_id=OuterRef("student_id"))
+    )
+    targeted = receiving.filter(
+        Q(rows("students", studentprofile_id=OuterRef("student_id")))
+        | Q(rows("classes", schoolclass_id=OuterRef("school_class_id")))
+        | Q(rows("groups", studentgroup__in=in_group))
+        | (in_branch & (~Q(rows("grades")) | in_grade))
+        | (~Q(rows("branches")) & in_grade)
+    )
+    return (Q(is_whole_school=True) & Q(Exists(receiving))) | Q(Exists(targeted))
+
+
+def excluded_in_classes(item):
+    """
+    The excluded students an author may see and bring back (Phase 2, D24): those
+    currently enrolled in the item's own classes. Anyone else (excluded by an
+    admin, or moved since) is never named.
+    """
+
+    return (
+        StudentEnrollment.objects.current()
+        .filter(school_class__in=_target_ids(item, "classes"), student__in=_target_ids(item, "excluded_students"))
+        .select_related("student__user", "school_class__grade", "school_class__branch")
+        .order_by("student__user__last_name", "student__user__first_name", "pk")
     )
 
 

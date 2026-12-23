@@ -1,0 +1,8 @@
+{% load jalali_tags %}
+{% if page.has_other_pages %}
+<nav class="om-pages" aria-label="صفحه‌های فهرست">
+  {% if page.has_previous %}<a class="{{ ui.small }}" href="{% querystring page=page.previous_page_number %}" rel="prev">صفحه‌ی قبل</a>{% endif %}
+  <span class="{{ ui.muted }}">صفحه‌ی {{ page.number|fa_digits }} از {{ page.paginator.num_pages|fa_digits }}</span>
+  {% if page.has_next %}<a class="{{ ui.small }}" href="{% querystring page=page.next_page_number %}" rel="next">صفحه‌ی بعد</a>{% endif %}
+</nav>
+{% endif %}

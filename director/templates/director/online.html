@@ -1,0 +1,43 @@
+{% extends "director/_layout.html" %}
+{% load static jalali_tags %}
+
+{% block heading_title %}کلاس‌های آنلاین{% endblock %}
+{% block heading %}کلاس‌های آنلاین{% endblock %}
+{% block subheading %}{% if year %}<p>{% if filters.branch %}شعبه‌ی {{ filters.branch.name }}{% else %}همه‌ی شعبه‌ها{% endif %}</p>{% endif %}{% endblock %}
+
+{% block page %}
+<nav class="director-periods" aria-label="زمان">
+  {% for key, label in tabs %}
+  <a class="status-pill director-pill{% if key == tab %} is-active{% endif %}" href="{% querystring tab=key page=None %}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+<section class="sv-card" aria-label="فهرست">
+  {% if page_obj.object_list %}
+  <div class="sv-table-wrap">
+    <table class="sv-table director-table">
+      <thead><tr><th scope="col">عنوان</th>{% if is_announcements %}<th scope="col">نمایش تا</th>{% else %}<th scope="col">نوع</th><th scope="col">زمان</th><th scope="col">وضعیت</th>{% endif %}<th scope="col">گزارش</th></tr></thead>
+      <tbody>
+        {% for item in page_obj %}
+        <tr>
+          <td data-label="عنوان">{{ item.title }}</td>
+          {% if is_announcements %}
+          <td data-label="نمایش تا">{{ item.visible_until|jalali_datetime }}</td>
+          <td data-label="گزارش"><a class="link-action" href="{% url 'director:online_announcement' item.pk %}{% if director_query %}?{{ director_query }}{% endif %}" aria-label="گزارش {{ item.title }}">گزارش</a></td>
+          {% else %}
+          <td data-label="نوع">{{ item.get_event_type_display }}</td>
+          <td data-label="زمان">{{ item.start_at|jalali_datetime }}</td>
+          <td data-label="وضعیت">{% if item.is_scheduled %}طبق برنامه{% else %}<span class="badge badge--warning">{{ item.get_status_display }}</span>{% endif %}</td>
+          <td data-label="گزارش"><a class="link-action" href="{% url 'director:online_event' item.pk %}{% if director_query %}?{{ director_query }}{% endif %}" aria-label="گزارش {{ item.title }}">گزارش</a></td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page_obj.has_other_pages %}{% include "supervisor/partials/_pagination.html" %}{% endif %}
+  {% else %}
+  <div class="empty-state"><p>موردی نیست.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

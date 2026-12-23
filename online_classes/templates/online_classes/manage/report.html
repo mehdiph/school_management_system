@@ -1,0 +1,13 @@
+{% extends ui.shell %}
+{% load jalali_tags %}
+{# One item's report on the author's own classes (D28): no edit, no join link, no access rows. #}
+
+{% block heading_title %}گزارش: {{ item.title }}{% endblock %}
+{% block heading %}{{ item.title }}{% endblock %}
+{% block subheading %}{% if about == 'event' %}{{ item.get_event_type_display }} · {{ item.start_at|jalali_datetime }} · {% endif %}فقط دانش‌آموزان کلاس‌های شما{% endblock %}
+{% block head_actions %}<a class="{{ ui.btn }}" href="{% url 'online_manage:reports' %}{% if about == 'announcement' %}?about=announcement{% else %}?tab={{ keep.tab }}{% endif %}">بازگشت به گزارش‌ها</a>{% endblock %}
+
+{% block page %}
+{% if not tracking %}<p class="{{ ui.note }}">این رویداد فقط اطلاع‌رسانی است و گزارش باز کردن ندارد.</p>{% endif %}
+{% include "online_classes/manage/_students.html" %}
+{% endblock %}

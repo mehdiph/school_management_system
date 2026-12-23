@@ -1,0 +1,41 @@
+{% extends ui.shell %}
+{% load jalali_tags %}
+{# The admin's import (importer.handle) for the author's own event; a student outside its audience is an error. #}
+
+{% block heading %}ورود اطلاعات از اکسل{% endblock %}
+{% block subheading %}{{ item.title }}{% endblock %}
+{% block head_actions %}<a class="{{ ui.btn }}" href="{{ back_url }}">بازگشت به دانش‌آموزان</a>{% endblock %}
+
+{% block page %}
+{% if file_error %}<p class="{{ ui.warning }}" role="alert">{{ file_error }}</p>{% endif %}
+{% if plan %}
+<section class="{{ ui.card }}">
+  <h2 class="{{ ui.title }}">پیش‌نمایش «{{ filename }}»</h2>
+  {% if plan.is_valid %}
+  <p class="{{ ui.note }}">همه‌ی ردیف‌ها معتبر است: {{ plan.new_count|fa_digits }} ردیف تازه و {{ plan.update_count|fa_digits }} بروزرسانی{% if plan.skipped %} ({{ plan.skipped|fa_digits }} ردیف خالی نادیده گرفته شد){% endif %}. با تأیید، همه با هم ثبت می‌شوند.</p>
+  {% else %}
+  <p class="{{ ui.warning }}" role="alert">{{ plan.errors|length|fa_digits }} ردیف خطا دارد. تا همه‌ی خطاها برطرف نشود هیچ ردیفی ثبت نمی‌شود؛ فایل را اصلاح کنید و دوباره بفرستید.</p>
+  {% endif %}
+  {% include "online_classes/_import_tables.html" with table_class=ui.table wrap_class="om-table-wrap" %}
+  {% if plan.is_valid %}
+  <form method="post" class="om-actions">
+    {% csrf_token %}
+    <button type="submit" name="confirm" value="1" class="{{ ui.primary }}">تأیید و ثبت همه</button>
+    <a href="{{ import_url }}" class="{{ ui.btn }}">انصراف</a>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" novalidate class="{{ ui.card }}">
+  {% csrf_token %}
+  <div class="om-fields">{% for field in form %}{% include "online_classes/manage/_field.html" %}{% endfor %}</div>
+  <div class="om-actions"><button type="submit" class="{{ ui.primary }}">بررسی فایل</button></div>
+</form>
+
+<section class="{{ ui.card }} om-guide">
+  <h2 class="{{ ui.title }}">راهنمای فایل</h2>
+  <p><a class="{{ ui.link }}" href="{{ template_url }}">دانلود قالب اکسل همین رویداد</a> (مخاطبان این رویداد در آن آمده‌اند).</p>
+  {% include "online_classes/_import_guide.html" %}
+</section>
+{% endblock %}

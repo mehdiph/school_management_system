@@ -93,6 +93,10 @@
         <svg class="sidebar-nav__icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.5 11 13.5 15.5 9"></path><path d="M12 3 4 6.5V11c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6.5L12 3Z"></path></svg>
         <span>حضور و غیاب</span>
       </a>
+      <a href="{% url 'online_manage:events' %}" class="sidebar-nav__item{% if request.resolver_match.app_name == 'online_manage' %} is-active{% endif %}">
+        <svg class="sidebar-nav__icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10.5 5-3v9l-5-3"></path></svg>
+        <span>کلاس‌های آنلاین</span>
+      </a>
       <a href="{% url 'supervisor:attention_list' %}" class="sidebar-nav__item sidebar-nav__item--alert{% if request.resolver_match.url_name == 'attention_list' and request.resolver_match.app_name == 'supervisor' %} is-active{% endif %}">
         <svg class="sidebar-nav__icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"></path><path d="M12 17h.01"></path><path d="M10.3 3.9 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"></path></svg>
         <span>نیازمند بررسی</span>
@@ -108,6 +112,10 @@
       <a href="{% url 'director:attendance' %}{% if director_query %}?{{ director_query }}{% endif %}" class="sidebar-nav__item{% if request.resolver_match.app_name == 'director' and request.resolver_match.url_name == 'attendance' %} is-active{% endif %}">
         <svg class="sidebar-nav__icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.5 11 13.5 15.5 9"></path><path d="M12 3 4 6.5V11c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6.5L12 3Z"></path></svg>
         <span>حضور و غیاب</span>
+      </a>
+      <a href="{% url 'director:online' %}{% if director_query %}?{{ director_query }}{% endif %}" class="sidebar-nav__item{% if request.resolver_match.app_name == 'director' and page|slice:':6' == 'online' %} is-active{% endif %}">
+        <svg class="sidebar-nav__icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10.5 5-3v9l-5-3"></path></svg>
+        <span>کلاس‌های آنلاین</span>
       </a>
     {% endif %}
 

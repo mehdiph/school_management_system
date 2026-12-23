@@ -1,0 +1,47 @@
+{% load jalali_tags %}
+{# The import preview's rows (importer.ImportPlan), passwords masked: the admin's page and the panels'. #}
+{% if plan.flagged %}
+<h3>ردیف‌هایی که خطا یا هشدار دارند ({{ plan.flagged|length|fa_digits }})</h3>
+<div class="{{ wrap_class }}">
+<table class="{{ table_class }}">
+  <thead>
+    <tr><th>ردیف</th><th>دانش‌آموز</th><th>کد دانش‌آموزی</th><th>کد ملی</th><th>لینک</th><th>نام کاربری</th><th>رمز</th><th>کد</th><th>توضیح</th><th>نتیجه</th></tr>
+  </thead>
+  <tbody>
+    {% for row in plan.flagged %}
+    <tr class="{% if row.errors %}calendar-admin__row--error{% elif row.warnings %}online-import__row--warning{% endif %}">
+      <td data-label="ردیف">{{ row.number|fa_digits }}</td>
+      <td data-label="دانش‌آموز">{% if row.student %}{{ row.student.user.get_full_name }}{% else %}—{% endif %}</td>
+      <td data-label="کد دانش‌آموزی">{{ row.student_code }}</td>
+      <td data-label="کد ملی">{{ row.national_code }}</td>
+      <td data-label="لینک" dir="ltr">{% if row.url %}{{ row.link_display }}{% endif %}</td>
+      <td data-label="نام کاربری" dir="ltr">{{ row.username }}</td>
+      <td data-label="رمز">{{ row.password_display }}</td>
+      <td data-label="کد">{{ row.access_code_display }}</td>
+      <td data-label="توضیح">{{ row.note }}</td>
+      <td data-label="نتیجه">
+        {% if row.errors %}<ul class="errorlist">{% for error in row.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+        {% elif row.warnings %}{% for warning in row.warnings %}<strong>{{ warning }}</strong>{% endfor %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% if plan.by_class %}
+<details class="online-import__classes">
+  <summary>ردیف‌های بدون خطا به تفکیک کلاس</summary>
+  <div class="{{ wrap_class }}">
+  <table class="{{ table_class }}">
+    <thead><tr><th>کلاس</th><th>تازه</th><th>بروزرسانی</th></tr></thead>
+    <tbody>
+    {% for group in plan.by_class %}
+      <tr><td data-label="کلاس">{{ group.label }}</td><td data-label="تازه">{{ group.new|fa_digits }}</td><td data-label="بروزرسانی">{{ group.update|fa_digits }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% endif %}

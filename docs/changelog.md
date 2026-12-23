@@ -24,6 +24,14 @@
 
 # [Unreleased]
 
+## Added (online classes Phase 2, Part B)
+
+- «کلاس‌های آنلاین» in the teacher and supporter panels: they add and edit online classes and exams for their own classes only, see who opened the link (with Excel), leave a student out with «نشان نده», and enter personal login details one by one or from Excel. Stored details are never shown back.
+- Supporters can also publish announcements for their classes («اطلاع‌رسانی» or «مهم»), with «متوجه شدم».
+- «گزارش کلاس‌های من»: read-only reports on every online class, and for supporters every announcement asking for «متوجه شدم», that reaches their classes, whoever made it.
+- «کلاس‌های آنلاین» in the director panel: today, upcoming, past and acknowledgement announcements, with counts by class and no names.
+- The admin's event and announcement lists show «ثبت‌کننده».
+
 ## Fixed (online classes Phase 2 follow-ups)
 
 - Duplicating an occurrence of a weekly online class failed with an error. The copy is now a standalone event, outside the series.

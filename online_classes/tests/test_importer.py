@@ -10,7 +10,7 @@ from openpyxl import Workbook, load_workbook
 from core.spreadsheet import FileRejected
 from core.testing import grant_all_model_permissions, make_branch_access, make_staff, make_superuser
 from online_classes import importer, services
-from online_classes.admin import IMPORT_SESSION_KEY
+from online_classes.importer import SESSION_KEY as IMPORT_SESSION_KEY
 from online_classes.import_template import build_template
 from online_classes.importer import COLUMNS
 from online_classes.models import OnlineEvent, OnlineEventAccess

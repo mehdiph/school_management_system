@@ -16,7 +16,7 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from online_classes import audience, importer, selectors
-from online_classes.admin import IMPORT_SESSION_KEY
+from online_classes.importer import SESSION_KEY as IMPORT_SESSION_KEY
 from online_classes.models import OnlineEvent, OnlineEventAccess
 from online_classes.models.event import Tab
 from online_classes.series import sync_series

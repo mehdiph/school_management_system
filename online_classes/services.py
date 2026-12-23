@@ -10,6 +10,23 @@ from .models import AnnouncementAck, AnnouncementDismissal, OnlineEvent, OnlineE
 COPY_SUFFIX = " (کپی)"
 
 
+def save_item(item, user):
+    """Saves an event, series or announcement with who made it and who changed it last."""
+
+    if item._state.adding:
+        item.created_by = user
+    item.updated_by = user
+    item.save()
+
+
+def save_event(event, user):
+    """``save_item``, with the change log of an existing event (D9). Returns the kinds that changed."""
+
+    before = None if event._state.adding else changes.snapshot(OnlineEvent.objects.get(pk=event.pk))
+    save_item(event, user)
+    return changes.record(event, before, user=user) if before is not None else []
+
+
 @transaction.atomic
 def duplicate_event(event, user=None):
     """
@@ -42,6 +59,24 @@ def duplicate_event(event, user=None):
     for field in audience.ALL_TARGET_FIELDS:
         getattr(copy, field).set(getattr(event, field).all())
     return copy
+
+
+def exclude_student(item, student_id):
+    """«نشان نده» (Phase 2, D24): a student of the item's audience no longer receives it. False: not in the audience."""
+
+    if not audience.reached_enrollments(item).filter(student=student_id).exists():
+        return False
+    item.excluded_students.add(student_id)
+    return True
+
+
+def restore_student(item, student_id):
+    """«برگرداندن» (D24): only an excluded student of the item's own classes. False: anyone else, and nothing changes."""
+
+    if not audience.excluded_in_classes(item).filter(student=student_id).exists():
+        return False
+    item.excluded_students.remove(student_id)
+    return True
 
 
 def record_open(event, student_profile):
