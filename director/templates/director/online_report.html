@@ -4,7 +4,7 @@
 
 {% block heading_title %}{{ item.title|default:"کلاس‌های آنلاین" }}{% endblock %}
 {% block heading %}{{ item.title|default:"کلاس‌های آنلاین" }}{% endblock %}
-{% block subheading %}{% if item %}<p>{% if about == "event" %}{{ item.get_event_type_display }} · {{ item.start_at|jalali_datetime }} · {{ item.get_status_display }}{% else %}تا {{ item.visible_until|jalali_datetime }}{% endif %} · {% if filters.branch %}شعبه‌ی {{ filters.branch.name }}{% else %}همه‌ی شعبه‌ها{% endif %}</p>{% endif %}{% endblock %}
+{% block subheading %}{% if item %}<p>{% if about == "event" %}{{ item.get_event_type_display }} · {{ item.start_at|jalali_datetime }} · {{ item.get_status_display }}{% else %}تا {{ item.visible_until|jalali_datetime }}{% endif %} · {% if filters.branch %}شعبه‌ی {{ filters.branch.name }}{% else %}همه‌ی شعبه‌ها{% endif %}{% if filters.grade %} · {{ filters.grade.name|fa_digits }}{% endif %}</p>{% endif %}{% endblock %}
 
 {% block page %}
 <section class="sv-card director-lead" aria-labelledby="onlineCountsTitle">
@@ -33,8 +33,8 @@
     </table>
   </div>
   {% else %}
-  <div class="empty-state"><p>به دانش‌آموزی {% if filters.branch %}از این شعبه {% endif %}نمی‌رسد.</p></div>
+  <div class="empty-state"><p>به دانش‌آموزی {% if filters.branch or filters.grade %}با این فیلترها {% endif %}نمی‌رسد.</p></div>
   {% endif %}
-  <p><a class="link-action" href="{% url 'director:online' %}?{% if about == 'announcement' %}tab=announcements&amp;{% endif %}{{ director_query }}">بازگشت به فهرست</a></p>
+  <p><a class="link-action" href="{% url 'director:online' %}?{{ list_query }}">بازگشت به فهرست</a></p>
 </section>
 {% endblock %}

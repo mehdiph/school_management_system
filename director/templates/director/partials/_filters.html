@@ -1,6 +1,7 @@
 {% comment %}
   The filter bar of every director page: one GET form. The branch is a
-  select with its own button (no JavaScript needed); on the attendance
+  select with its own button (no JavaScript needed), beside a grade and an
+  event type on the online pages; on the attendance
   page the periods are plain links that keep the branch.
 {% endcomment %}
 <form method="get" action="" class="director-filters" id="directorFilters" role="search" aria-label="انتخاب شعبه{% if page == 'attendance' %} و بازه{% endif %}">
@@ -23,9 +24,14 @@
 
   {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
 
-  <div class="director-branch">
-    <label for="{{ form.branch.id_for_label }}">شعبه</label>
-    {{ form.branch }}
+  <div class="director-branch{% if form.grade %} director-branch--many{% endif %}">
+    <span class="director-field"><label for="{{ form.branch.id_for_label }}">شعبه</label> {{ form.branch }}</span>
+    {% if form.grade %}
+    <span class="director-field"><label for="{{ form.grade.id_for_label }}">پایه</label> {{ form.grade }}</span>
+    {# A type belongs to the events' lists; elsewhere it is only carried along. #}
+    {% if page == "online" and not is_announcements %}<span class="director-field"><label for="{{ form.type.id_for_label }}">نوع</label> {{ form.type }}</span>
+    {% elif filters.event_type %}<input type="hidden" name="type" value="{{ filters.event_type }}">{% endif %}
+    {% endif %}
     <button type="submit" class="btn btn--primary director-button">نمایش</button>
   </div>
 </form>

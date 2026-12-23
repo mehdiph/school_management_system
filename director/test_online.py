@@ -3,8 +3,11 @@
 school or one branch, read-only, and never a student's name or a way in.
 """
 
+import re
 from datetime import timedelta
+from html import unescape
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
 from django.urls import reverse
@@ -59,6 +62,72 @@ class OnlinePagesTests(SchoolMixin, TestCase):
         page = self.client.get(reverse("director:online"), {"branch": self.branch_a.pk, "tab": "past"})
         self.assertContains(page, '<input type="hidden" name="tab" value="past">', html=True)
 
+    def test_the_type_and_grade_filters(self):
+        later = {"start_at": NOW + timedelta(hours=3), "end_at": NOW + timedelta(hours=4)}
+        self.event({"classes": [self.class_a1]}, title="کلاس a1")
+        self.event({"classes": [self.class_a2]}, title="کلاس a2")
+        self.event({"classes": [self.class_b1]}, title="آزمون b1", event_type="exam")
+        self.event({"grades": [self.grade_1]}, title="آزمون پایه", event_type="exam", **later)
+        make_announcement({"grades": [self.grade_1]}, title="بنر ۱", requires_ack=True)
+        make_announcement({"classes": [self.class_a2]}, title="بنر ۲", requires_ack=True)
+        a, b, one, two = self.branch_a.pk, self.branch_b.pk, self.grade_1.pk, self.grade_2.pk
+        for params, expected in (
+            ({"type": "exam"}, ["آزمون b1", "آزمون پایه"]),
+            ({"type": "class"}, ["کلاس a1", "کلاس a2"]),
+            ({"type": "meeting"}, []),
+            ({"grade": two}, ["کلاس a2"]),
+            ({"grade": one, "branch": a}, ["کلاس a1", "آزمون پایه"]),
+            ({"grade": one, "branch": a, "type": "exam"}, ["آزمون پایه"]),
+            ({"grade": two, "branch": b}, []),
+            ({"grade": one, "tab": "upcoming"}, []),
+            ({"grade": two, "tab": "announcements"}, ["بنر ۲"]),
+            ({"grade": one, "tab": "announcements", "type": "exam"}, ["بنر ۱"]),
+        ):
+            with self.subTest(params):
+                self.assertEqual(self.titles(**params), expected)
+
+    def test_unknown_values_are_ignored(self):
+        self.event(title="همه")
+        for params in ({"type": "nonsense"}, {"grade": 10**9}, {"grade": "x"}, {"grade": "", "type": ""}):
+            page = self.client.get(reverse("director:online"), params)
+            self.assertEqual([item.title for item in page.context["page_obj"]], ["همه"])
+            self.assertNotContains(page, "معتبر نیست")
+        self.assertNotIn("nonsense", self.client.get(reverse("director:online"), {"type": "nonsense"}).context["list_query"])
+
+    def test_the_filters_stay_through_tabs_pages_and_a_report(self):
+        for n in range(45):
+            self.event({"grades": [self.grade_1]}, title=f"آزمون {n}", event_type="exam")
+        self.event({"classes": [self.class_a2]}, title="نامربوط")
+        chosen = {"branch": self.branch_a.pk, "grade": self.grade_1.pk, "type": "exam"}
+        page = self.client.get(reverse("director:online"), {**chosen, "tab": "today", "page": 2})
+        self.assertEqual((page.context["page_obj"].number, page.context["page_obj"].paginator.count), (2, 45))
+
+        def links(response, text):
+            found = [unescape(url) for url in re.findall(r'href="([^"]*)"', response.content.decode())]
+            return [parse_qs(urlsplit(url).query) for url in found if text in url]
+
+        kept = {name: [str(value)] for name, value in chosen.items()}
+        self.assertEqual(links(page, "tab=past")[0], {**kept, "tab": ["past"]}, "another tab opens on its first page")
+        self.assertEqual(links(page, "page=3")[0], {**kept, "tab": ["today"], "page": ["3"]})
+        self.assertContains(page, f'<option value="{self.grade_1.pk}" selected>')
+        self.assertContains(page, '<option value="exam" selected>')
+
+        event = page.context["page_obj"][0]
+        place = {**kept, "tab": ["today"], "page": ["2"]}
+        self.assertIn(place, links(page, f"/online/event/{event.pk}/"))
+        report = self.report("event", event, **{name: value[0] for name, value in place.items()})
+        self.assertIn(place, links(report, "/director/online/?"))
+        self.assertContains(report, '<input type="hidden" name="type" value="exam">', html=True)
+        self.assertIn({"branch": kept["branch"]}, links(report, "/director/attendance/"), "the menu keeps the branch only")
+
+    def test_the_grade_narrows_an_items_numbers(self):
+        event, banner = self.event(), make_announcement(requires_ack=True)
+        for about, item in (("event", event), ("announcement", banner)):
+            self.assertEqual(set(self.rows(self.report(about, item, grade=self.grade_1.pk))), {self.class_a1.pk, self.class_b1.pk})
+            self.assertEqual(set(self.rows(self.report(about, item, grade=self.grade_1.pk, branch=self.branch_b.pk))), {self.class_b1.pk})
+            self.assertEqual(set(self.rows(self.report(about, item, type="exam"))), {self.class_a1.pk, self.class_a2.pk, self.class_b1.pk})
+        self.assertContains(self.report("event", event, grade=self.grade_2.pk, branch=self.branch_b.pk), "با این فیلترها نمی‌رسد")
+
     def test_an_events_counts_by_class(self):
         event = self.event()
         OnlineEventOpen.objects.create(event=event, student=self.student_a1, first_opened_at=NOW, last_opened_at=NOW, count=4)
@@ -82,7 +151,7 @@ class OnlinePagesTests(SchoolMixin, TestCase):
         make_access(personal, self.student_a1, username="u-secret", password="p-secret", url="https://meet.example/x-secret")
         OnlineEventOpen.objects.create(event=shared, student=self.student_a1, first_opened_at=NOW, last_opened_at=NOW, count=1)
         pages = [self.client.get(reverse("director:online"))]
-        pages += [self.report("event", item, **params) for item in (shared, personal) for params in ({}, {"export": "xlsx"})]
+        pages += [self.report("event", item, **params) for item in (shared, personal) for params in ({}, {"export": "xlsx"}, {"grade": self.grade_1.pk, "type": "class"})]
         for page in pages:
             self.assertEqual(page["Content-Type"].split(";")[0], "text/html")
             for text in ("پنهان", "private-room", "secret", self.student_a1.student_code, "xlsx", "/online/manage/"):
@@ -116,11 +185,14 @@ class OnlinePagesTests(SchoolMixin, TestCase):
         event = self.event()
         self.client.get(reverse("director:online"))
 
+        chosen = {"branch": self.branch_a.pk, "grade": self.grade_1.pk, "type": "class"}
+
         def count():
-            with self.assertNumQueries(12):
-                self.client.get(reverse("director:online"))
-            with self.assertNumQueries(12):
-                self.report("event", event)
+            for params, queries in (({}, 13), (chosen, 14)):  # the grades, and the chosen classes
+                with self.assertNumQueries(queries):
+                    self.client.get(reverse("director:online"), params)
+                with self.assertNumQueries(queries):
+                    self.report("event", event, **params)
 
         count()
         for _ in range(10):
