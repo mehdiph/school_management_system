@@ -1,7 +1,7 @@
 {% comment %}One event. "compact" is the dashboard's version: no help text and no credentials, which stay on the full page.{% endcomment %}
 {% load static jalali_tags %}
 {% with event=card.event platform=card.event.platform %}
-<article class="online-card online-card--{{ card.status_kind }}" style="--online-accent: {{ card.accent }}">
+<article{% if not compact %} id="event-{{ event.pk }}"{% endif %} class="online-card online-card--{{ card.status_kind }}" style="--online-accent: {{ card.accent }}">
   <header class="online-card__head">
     <span class="online-card__logo">
       {% if platform.logo_url %}<img src="{{ platform.logo_url }}" alt="{{ platform.name }}" width="44" height="44" loading="lazy">

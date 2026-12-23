@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% load static jalali_tags %}
+{# One month (Phase 3, Part B). One list of days: a grid on wide screens, an agenda without the empty days on phones. No JS. #}
+
+{% block title %}تقویم کلاس‌ها و آزمون‌های آنلاین{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{% static 'student/css/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'online_classes/css/online.css' %}">
+{% endblock %}
+
+{% block sidebar %}
+    {% include "partials/sidebar.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="dashboard-wrapper">
+  <main class="main-content">
+    <section class="online-page-head">
+      <h1>کلاس‌ها و آزمون‌های آنلاین</h1>
+      {% include "online_classes/_tabs.html" %}
+      {% if has_enrollment %}
+      <nav class="online-month-nav" aria-label="ماه">
+        {% if previous_month %}<a href="?month={{ previous_month.0 }}" rel="prev">{{ previous_month.1 }}</a>{% else %}<span></span>{% endif %}
+        <h2>{{ month_label }}</h2>
+        {% if next_month %}<a href="?month={{ next_month.0 }}" rel="next">{{ next_month.1 }}</a>{% else %}<span></span>{% endif %}
+      </nav>
+      {% if month != this_month %}<a class="online-month-today" href="{% url 'online_classes:calendar' %}">برگشت به این ماه</a>{% endif %}
+      {% endif %}
+    </section>
+
+    {% if not has_enrollment %}
+    <p class="online-empty">ثبت‌نام فعالی برای این سال پیدا نشد؛ با مدرسه تماس بگیرید.</p>
+    {% else %}
+    {% if is_empty_month %}<p class="online-empty">در {{ month_label }} برنامه یا تعطیلی‌ای ثبت نشده است.</p>{% endif %}
+    <div class="online-month{% if is_empty_month %} online-month--empty{% endif %}">
+      <div class="online-month__weekdays" aria-hidden="true">{% for name in weekdays %}<span>{{ name }}</span>{% endfor %}</div>
+      <ol class="online-month__days">
+        {% for day in days %}
+        <li class="online-day{% if day.is_empty %} online-day--empty{% endif %}{% if day.closure %} online-day--closed{% endif %}{% if day.is_today %} online-day--today{% endif %}"{% if forloop.first %} style="grid-column-start: {{ day.column }}"{% endif %}{% if day.is_today %} aria-current="date"{% endif %}>
+          <h3 class="online-day__date"><span class="online-day__name">{{ day.weekday }}</span> {{ day.date.day|fa_digits }} <span class="online-day__name">{{ month_name }}</span>{% if day.is_today %} <span class="online-day__today">امروز</span>{% endif %}</h3>
+          {% if day.closure %}<p class="online-day__closure"><strong>{{ day.closure.get_event_type_display }}</strong>: {{ day.closure.title }}</p>
+          {% elif day.partial_closure %}<p class="online-day__closure"><strong>بخشی از روز تعطیل است</strong> ({{ day.partial_closure.get_event_type_display }}): {{ day.partial_closure.title }}</p>{% endif %}
+          {% if day.items %}<ul class="online-day__items">{% for item in day.items %}{% include "online_classes/_calendar_item.html" %}{% endfor %}</ul>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+    {% if undated %}
+    <section class="online-undated" aria-labelledby="undatedTitle">
+      <h2 id="undatedTitle">زمان جدید اعلام می‌شود</h2>
+      <ul class="online-day__items">{% for item in undated %}{% include "online_classes/_calendar_item.html" %}{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% endif %}
+  </main>
+</div>
+{% endblock content %}

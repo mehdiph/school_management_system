@@ -68,6 +68,15 @@ def archive(request):
 
 @student_required
 @never_cache
+def calendar(request):
+    """«تقویم» (Phase 3, D11): a month of titles, times and statuses. Only the student page clears the marks."""
+
+    context = selectors.calendar_page(request.user.student_profile, request.GET.get("month", ""))
+    return render(request, "online_classes/calendar.html", context)
+
+
+@student_required
+@never_cache
 def open_link(request, pk):
     """
     A recording or «کارنامه» (Phase 3, §1): the same 404 as ``join`` for anything

@@ -3,5 +3,6 @@
   {% for value, label in tabs %}
   <a href="{{ online_url }}?tab={{ value }}" class="online-tab{% if value == tab %} is-active{% endif %}"{% if value == tab %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
+  <a href="{% url 'online_classes:calendar' %}" class="online-tab{% if tab == 'calendar' %} is-active{% endif %}"{% if tab == 'calendar' %} aria-current="page"{% endif %}>تقویم</a>
   <a href="{% url 'online_classes:archive' %}" class="online-tab{% if tab == 'archive' %} is-active{% endif %}"{% if tab == 'archive' %} aria-current="page"{% endif %}>آرشیو</a>
 </nav>
