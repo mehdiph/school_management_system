@@ -21,7 +21,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('kind', models.CharField(choices=[('recording', 'ضبط'), ('results', 'کارنامه')], default='recording', max_length=10, verbose_name='نوع')),
                 ('title', models.CharField(max_length=200, verbose_name='عنوان')),
-                ('url', models.CharField(help_text='با https:// شروع شود.', max_length=2000, validators=[online_classes.validators.validate_https_url], verbose_name='لینک')),
+                ('url', models.CharField(help_text='نشانی کامل؛ فقط https.', max_length=2000, validators=[online_classes.validators.validate_https_url], verbose_name='لینک')),
                 ('available_until', django_jalali.db.models.jDateField(blank=True, help_text='فقط برای ضبط؛ خود این روز هم حساب است و خالی یعنی بدون مهلت. پس از آن، لینک در سایت مدرسه بسته می\u200cشود؛ کسی که نشانی اصلی را دارد شاید هنوز بتواند آن را باز کند.', null=True, verbose_name='قابل دیدن تا')),
                 ('created_at', django_jalali.db.models.jDateTimeField(auto_now_add=True, verbose_name='تاریخ ایجاد')),
                 ('updated_at', django_jalali.db.models.jDateTimeField(auto_now=True, verbose_name='آخرین بروزرسانی')),

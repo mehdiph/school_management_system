@@ -12,7 +12,7 @@ from core.templatetags.jalali_tags import fa_digits, jalali_datetime
 from student.models import StudentProfile
 
 from . import audience, permissions
-from .forms import AnnouncementAdminForm, OnlineEventAccessForm, OnlineEventAdminForm
+from .forms import AnnouncementAdminForm, EventLinkForm, OnlineEventAccessForm, OnlineEventAdminForm
 from .models import Announcement, OnlineEvent, OnlineEventAccess
 
 
@@ -144,5 +144,15 @@ class AccessForm(OnlineEventAccessForm):
             )
             student.empty_label = "انتخاب کنید"
             student.label_from_instance = lambda s: f"{s.user.get_full_name()} ({s.student_code or '—'})"
+        for field in self.fields.values():
+            field.widget.attrs["class"] = input_class
+
+
+class LinkForm(EventLinkForm):
+    """A recording or «کارنامه» in the panels, with the shell's input class (Phase 3, D3)."""
+
+    def __init__(self, *args, input_class="", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["kind"].help_text = ""  # the page shows the warning above the form
         for field in self.fields.values():
             field.widget.attrs["class"] = input_class

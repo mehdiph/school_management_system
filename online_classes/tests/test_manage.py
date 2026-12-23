@@ -18,7 +18,7 @@ from core.moments import format_jalali_datetime
 from core.testing import make_school_class, make_superuser, make_user
 from online_classes import manage_urls
 from online_classes.models import Announcement, OnlineEvent
-from online_classes.testing import NOW, PanelMixin, make_access, make_announcement, make_event, make_platform
+from online_classes.testing import NOW, PanelMixin, make_access, make_announcement, make_event, make_link, make_platform
 from student.selectors import current_enrollment
 
 from .. import audience, changes
@@ -76,10 +76,12 @@ class AccessMatrixTests(PanelPageBase, TestCase):
     def targets(self):
         """``{url name: url args}`` for every page about the teacher's own item."""
 
-        self.event = self.own_event(access_mode=PERSONAL, join_url="")
+        self.event = self.own_event(access_mode=PERSONAL, join_url="", start_at=NOW - timedelta(hours=2))  # held: takes links
         row = make_access(self.event, self.student_a1, password="p-secret")
-        names = ("event", "event_students", "event_exclude", "event_access_add", "event_access_template", "event_access_import")
-        return {**{name: (self.event.pk,) for name in names}, "event_access": (self.event.pk, row.pk)}
+        link = make_link(self.event, created_by=self.teacher)
+        names = ("event", "event_links", "event_students", "event_exclude", "event_access_add", "event_access_template", "event_access_import")
+        return {**{name: (self.event.pk,) for name in names}, "event_access": (self.event.pk, row.pk),
+                "event_link": (self.event.pk, link.pk), "event_link_delete": (self.event.pk, link.pk)}
 
     def test_every_page_is_covered(self):
         names = {pattern.name for pattern in manage_urls.urlpatterns}

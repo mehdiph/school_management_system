@@ -23,7 +23,7 @@ from supervisor.permissions import require_supervisor
 from supervisor.selectors import SupervisorScope
 
 from . import audience
-from .models import Announcement
+from .models import Announcement, OnlineEvent
 
 
 @dataclass(frozen=True)
@@ -184,6 +184,47 @@ def reported_items(scope, model):
         about = Q(subject__in=subject_ids) | Q(subject__isnull=True, class_subject__subject__in=subject_ids)
         rule |= about & audience.reaches_classes(model, class_ids)
     return items.filter(rule)
+
+
+# ----------------------------------------------------------------------
+# Recordings and «کارنامه» of a held event (Phase 3, D3)
+# ----------------------------------------------------------------------
+
+NO_SUBJECT = "این رویداد درس مشخصی ندارد؛ برای گذاشتن ضبط یا کارنامه با مدرسه تماس بگیرید."
+OTHER_CLASSES = "این رویداد به کلاس‌های دیگری هم می‌رسد؛ برای گذاشتن ضبط یا کارنامه با مدرسه تماس بگیرید."
+
+
+@dataclass(frozen=True)
+class LinkRights:
+    """What the author may do with an event's links. ``refusal``: nothing, and the sentence that says why."""
+
+    user: object
+    manages_all: bool = False
+    refusal: str = ""
+
+    def may_change(self, link):
+        return not self.refusal and (self.manages_all or link.created_by_id == self.user.pk)
+
+
+def link_rights(scope, event):
+    """
+    ``LinkRights``, or ``None`` when the event isn't theirs in any way. Whoever
+    may change the event manages all its links. A teacher who only teaches its
+    subject adds links and changes their own, if every class it reaches is one
+    where they teach it: a link is the same for the whole audience, so nobody
+    decides alone what another teacher's class sees.
+    """
+
+    if own_items(scope, OnlineEvent).filter(pk=event.pk).exists():
+        return LinkRights(scope.user, manages_all=True)
+    if not scope.is_teacher or not reported_items(scope, OnlineEvent).filter(pk=event.pk).exists():
+        return None
+    if _subject_of(event) is None:
+        return LinkRights(scope.user, refusal=NO_SUBJECT)
+    beyond = audience.reaches_beyond_classes(OnlineEvent, scope.report_class_ids(event))
+    if OnlineEvent.objects.filter(beyond, pk=event.pk).exists():
+        return LinkRights(scope.user, refusal=OTHER_CLASSES)
+    return LinkRights(scope.user)
 
 
 def _subjects_by_classes(taught):

@@ -16,7 +16,7 @@
   {% for error in field.errors %}<p class="{{ ui.error }}">{{ error }}</p>{% endfor %}
 </div>
 {% else %}
-<div class="{{ ui.field }}{% if field.name == 'title' or field.name == 'description' or field.name == 'body' or field.name == 'join_url' or field.name == 'button_url' %} om-wide{% endif %}{% if field.errors %} has-error{% endif %}">
+<div class="{{ ui.field }}{% if field.name == 'title' or field.name == 'description' or field.name == 'body' or field.name == 'join_url' or field.name == 'url' or field.name == 'button_url' %} om-wide{% endif %}{% if field.errors %} has-error{% endif %}">
   <label class="{{ ui.label }}" for="{{ field.id_for_label }}">{{ field.label }}</label>
   {{ field }}
   {% if field.help_text %}<p class="{{ ui.muted }}" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}

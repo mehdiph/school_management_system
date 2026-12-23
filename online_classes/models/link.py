@@ -50,7 +50,7 @@ class OnlineEventLink(models.Model):
     title = models.CharField(max_length=200, verbose_name="عنوان")
     url = models.CharField(
         max_length=MAX_URL_LENGTH, validators=[validate_https_url], verbose_name="لینک",
-        help_text="با https:// شروع شود.",
+        help_text="نشانی کامل؛ فقط https.",
     )
     available_until = jmodels.jDateField(
         null=True, blank=True, verbose_name="قابل دیدن تا",

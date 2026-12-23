@@ -373,6 +373,18 @@ def reaches_classes(model, class_ids):
     when this holds, and a test keeps it so.
     """
 
+    return _received_by(model, StudentEnrollment.objects.current().filter(school_class__in=class_ids))
+
+
+def reaches_beyond_classes(model, class_ids):
+    """The same condition for students of any other class (Phase 3, D3)."""
+
+    return _received_by(model, StudentEnrollment.objects.current().exclude(school_class__in=class_ids))
+
+
+def _received_by(model, enrollments):
+    """A condition on ``model``'s items: at least one of ``enrollments`` receives it."""
+
     def rows(name, **lookups):  # the outer item's rows, seen from an enrolment
         through = getattr(model, name).through
         return Exists(through.objects.filter(**{model._meta.model_name: OuterRef(OuterRef("pk")), **lookups}))
@@ -383,7 +395,7 @@ def reaches_classes(model, class_ids):
     in_branch = Q(rows("branches", branch_id=OuterRef("school_class__branch_id")))
     in_grade = Q(rows("grades", grade_id=OuterRef("school_class__grade_id")))
 
-    receiving = StudentEnrollment.objects.current().filter(school_class__in=class_ids).exclude(
+    receiving = enrollments.exclude(
         rows("excluded_students", studentprofile_id=OuterRef("student_id"))
     )
     targeted = receiving.filter(

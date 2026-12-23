@@ -458,7 +458,7 @@ class EventLinkForm(forms.ModelForm):
     class Meta:
         model = OnlineEventLink
         fields = ["kind", "title", "url", "available_until"]
-        widgets = {"url": forms.TextInput(attrs={"dir": "ltr", "autocomplete": "off"})}
+        widgets = {"url": forms.TextInput(attrs={"dir": "ltr", "autocomplete": "off", "size": 60})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
