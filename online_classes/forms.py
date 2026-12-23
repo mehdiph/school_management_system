@@ -4,11 +4,13 @@ and may only target their own branches (D23): ``audience.targets_problems``
 decides, whatever the browser sent.
 """
 
+import jdatetime
 from django import forms
 from django.core.exceptions import ValidationError
 from django_jalali import forms as jforms
 from django_jalali.admin.widgets import AdminjDateWidget
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.html import format_html
 
 from core.moments import format_jalali_datetime, parse_jalali_datetime
@@ -20,7 +22,8 @@ from student.models.student_profile import StudentProfile
 
 from . import audience
 from .pickers import pickable_students
-from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlinePlatform, OnlineSeries, StudentGroup
+from .models import Announcement, OnlineEvent, OnlineEventAccess, OnlineEventLink, OnlinePlatform, OnlineSeries, StudentGroup
+from .models.link import SHARED_LINK_WARNING
 from .models.series import WEEKDAYS, WEEKEND
 from .validators import clean_url, validate_https_url
 
@@ -48,6 +51,32 @@ class MomentField(forms.CharField):
 
     def has_changed(self, initial, data):
         return self.prepare_value(initial) != format_jalali_datetime(parse_jalali_datetime(data))
+
+
+class DayField(MomentField):
+    """A Jalali day typed as text; the value is a ``jdatetime.date``."""
+
+    widget = forms.TextInput(attrs={"dir": "ltr", "placeholder": "1405/09/12", "size": 12})
+
+    def prepare_value(self, value):
+        if value and not isinstance(value, str):
+            return f"{value.year}/{value.month:02}/{value.day:02}"
+        return value
+
+    def to_python(self, value):
+        value = forms.CharField.to_python(self, value)
+        if not value:
+            return None
+        moment = parse_jalali_datetime(value)
+        if moment is None or ":" in value:
+            raise ValidationError("تاریخ معتبر نیست (قالب: ۱۴۰۵/۰۹/۱۲).")
+        return jdatetime.date.fromgregorian(date=timezone.localtime(moment).date())
+
+    def has_changed(self, initial, data):
+        try:
+            return (initial or None) != self.to_python(data)
+        except ValidationError:
+            return True
 
 
 class AudienceFormMixin:
@@ -417,6 +446,34 @@ class OnlineEventAccessForm(forms.ModelForm):
         if self.request is not None:
             self.instance.updated_by = self.request.user
         return super().save(commit)
+
+
+class EventLinkForm(forms.ModelForm):
+    """A recording or «کارنامه» of an event, in the admin and the panels (Phase 3, D1, D2)."""
+
+    available_until = DayField(
+        label="قابل دیدن تا", required=False, help_text=OnlineEventLink._meta.get_field("available_until").help_text
+    )
+
+    class Meta:
+        model = OnlineEventLink
+        fields = ["kind", "title", "url", "available_until"]
+        widgets = {"url": forms.TextInput(attrs={"dir": "ltr", "autocomplete": "off"})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["kind"].help_text = f"«کارنامه»: {SHARED_LINK_WARNING}"
+        self.fields["title"].required = False
+        self.fields["title"].help_text = "برای «کارنامه» لازم نیست."
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get("title"):
+            if cleaned.get("kind") == OnlineEventLink.Kind.RESULTS:
+                cleaned["title"] = OnlineEventLink.Kind.RESULTS.label
+            else:
+                self.add_error("title", "برای ضبط، عنوان بنویسید؛ مثلاً «بخش اول کلاس».")
+        return cleaned
 
 
 class AccessImportForm(forms.Form):

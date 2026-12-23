@@ -237,6 +237,11 @@ class OnlineEvent(EventDetails, AudienceTargets):
 
         return self.state_at(now) == self.State.ENDED and not (self.is_postponed and self.is_active)
 
+    def takes_links_at(self, now):
+        """Recordings and «کارنامه» belong to a session that was held (Phase 3, D1); students see them only then too."""
+
+        return self.is_scheduled and self.state_at(now) == self.State.ENDED
+
     def can_join_at(self, now):
         return self.is_scheduled and self.join_opens_at <= now < self.end
 
