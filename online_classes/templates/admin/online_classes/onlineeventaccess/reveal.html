@@ -3,14 +3,14 @@
 {% block breadcrumbs %}
 <div class="breadcrumbs">
   <a href="{% url 'admin:index' %}">خانه</a>
-  &rsaquo; <a href="{% url 'admin:online_classes_onlineevent_change' row.event_id %}">{{ row.event.title }}</a>
+  &rsaquo; {% if row.series_id %}<a href="{% url 'admin:online_classes_onlineseries_change' row.series_id %}">{{ row.owner.title }}</a>{% else %}<a href="{% url 'admin:online_classes_onlineevent_change' row.event_id %}">{{ row.owner.title }}</a>{% endif %}
   &rsaquo; {{ title }}
 </div>
 {% endblock %}
 
 {% block content %}
 <div id="content-main">
-  <p><strong>{{ row.student.user.get_full_name }}</strong> · {{ row.event.title }}</p>
+  <p><strong>{{ row.student.user.get_full_name }}</strong> · {{ row.owner.title }}</p>
   {% if failed %}
     <p class="errornote">این ردیف با کلیدهای فعلی باز نمی‌شود؛ اطلاعات را دوباره ثبت کنید.</p>
   {% elif secrets %}
