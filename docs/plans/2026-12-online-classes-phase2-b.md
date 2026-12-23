@@ -1,7 +1,7 @@
 # Report: online classes Phase 2, Part B (teacher and supporter panels, director counts)
 
-**Status:** committed and pushed on `feature/online-phase2-b` (from `main` at `f5fe4bd`), waiting for review. **Not
-merged, not deployed.** No migration. Plan: `docs/plans/2026-11-online-classes-phase2-plan.md` §6 (approved 2026-12-23,
+**Status:** built on `feature/online-phase2-b` (from `main` at `f5fe4bd`), reviewed and approved, **merged into `main`
+(`--no-ff`, `b1a0c5c`) and pushed on 2026-12-23. Not deployed.** No migration. Plan: `docs/plans/2026-11-online-classes-phase2-plan.md` §6 (approved 2026-12-23,
 with D28 added and D24 changed). Part A's report: `docs/plans/2026-11-online-classes-phase2.md`.
 
 ## 1. Summary and reasoning
@@ -79,12 +79,12 @@ modules changed only an import path or a patch target.
 | --- | --- |
 | Affected apps after each step, SQLite | OK, except one commit (below) |
 | Full suite at `fb04556`, PostgreSQL (six parts side by side, each with its own test database) | 1579 OK (668 + 592 + 49 + 118 + 102 + 50) in 9.5 minutes; 1484 before this branch, plus the 95 new |
+| Full suite at `203f0c9`, with the time tabs, PostgreSQL (run by the reviewer; the merge has the same files) | 1585 OK |
 
 `677dbc3` was pushed with one failing test: its locked query count was taken on a cold first request. `fc872b8`, the next
 commit, fixes the test; the page itself was right.
 
-After the review fix (time tabs), only `online_classes` was run again, on SQLite: 522 OK. The full PostgreSQL run above
-is from before it.
+After the review fix (time tabs), `online_classes` was run again on SQLite: 522 OK.
 
 **Browser check** (headless Chrome, 1280 and 375 px, scratch SQLite copy): every new page in both shells and the
 director's. No sideways scroll. It caught two bugs, both fixed: a stray «تا» at the top of the event list, and an empty
