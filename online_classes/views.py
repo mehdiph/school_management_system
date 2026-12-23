@@ -47,9 +47,39 @@ def join(request, pk):
         if not test:
             services.record_open(target.card.event, profile)
         response = HttpResponseRedirect(target.url)
+    return _untraceable(response)
+
+
+def _untraceable(response):
+    """An outside address is never cached, and the outside site isn't told where the student came from."""
+
     response["Cache-Control"] = "no-store"
     response["Referrer-Policy"] = "no-referrer"
     return response
+
+
+@student_required
+@never_cache
+def archive(request):
+    """«آرشیو» (Phase 3, D5): the year's ended events with their recordings and «کارنامه»."""
+
+    return render(request, "online_classes/archive.html", selectors.archive_page(request.user.student_profile, request.GET))
+
+
+@student_required
+@never_cache
+def open_link(request, pk):
+    """
+    A recording or «کارنامه» (Phase 3, §1): the same 404 as ``join`` for anything
+    the student may not see; an expired recording goes back with the reason.
+    Opening one isn't recorded (D6).
+    """
+
+    target = selectors.link_target(request.user.student_profile, pk)
+    if target.refusal:
+        messages.info(request, target.refusal)
+        return _untraceable(redirect("online_classes:archive"))
+    return _untraceable(HttpResponseRedirect(target.url))
 
 
 @student_required

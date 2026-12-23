@@ -17,11 +17,7 @@
   <main class="main-content">
     <section class="online-page-head">
       <h1>کلاس‌ها و آزمون‌های آنلاین</h1>
-      <nav class="online-tabs" aria-label="زمان">
-        {% for value, label in tabs %}
-        <a href="?tab={{ value }}" class="online-tab{% if value == tab %} is-active{% endif %}"{% if value == tab %} aria-current="page"{% endif %}>{{ label }}</a>
-        {% endfor %}
-      </nav>
+      {% include "online_classes/_tabs.html" %}
     </section>
     <div id="online-page-list" data-online-refresh data-tab="{{ tab }}">
       {% include "online_classes/_page_list.html" %}

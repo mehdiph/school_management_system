@@ -11,7 +11,7 @@
 
 .online-page-head { display: flex; flex-direction: column; gap: 14px; }
 .online-page-head h1 { font-size: 1.35rem; color: #2c3e50; }
-.online-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #fff; border-radius: 15px; padding: 5px; }
+.online-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: #fff; border-radius: 15px; padding: 5px; }
 .online-tab {
     text-align: center;
     padding: 11px 6px;
@@ -21,6 +21,16 @@
     text-decoration: none;
 }
 .online-tab.is-active { background: var(--primary); color: #fff; }
+
+.online-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.online-filters label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; min-width: 0; font-size: 0.85rem; font-weight: 600; color: #444; }
+.online-filters select { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid #ddd; border-radius: 12px; background: #fff; font: inherit; }
+.online-filters .online-filters__check { flex: 1 1 100%; flex-direction: row; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+.online-filters__check input { width: 18px; height: 18px; flex: none; }
+.online-filters button { min-height: 44px; padding: 8px 24px; border: 0; border-radius: 12px; background: var(--primary); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.online-filters a { padding: 10px 4px; font-size: 0.9rem; font-weight: 600; color: var(--primary-darker); }
+.online-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; margin-top: 16px; font-size: 0.9rem; }
+.online-pages a { padding: 10px 14px; border-radius: 12px; background: #fff; font-weight: 600; color: var(--primary-darker); text-decoration: none; }
 
 .online-list { display: grid; grid-template-columns: 1fr; gap: 15px; align-items: start; }
 .online-empty { padding: 22px 12px; text-align: center; color: #666; background: #fff; border-radius: 20px; }
@@ -69,6 +79,12 @@
 .online-card__alert { font-size: 0.95rem; font-weight: 600; background: var(--danger-bg); color: var(--danger-text); border-radius: 12px; padding: 10px 12px; }
 .online-card__ok { font-size: 0.85rem; background: var(--success-bg); color: var(--success-text); border-radius: 12px; padding: 9px 12px; }
 .online-card__more, .online-card__test { font-size: 0.9rem; font-weight: 600; color: var(--primary-darker); padding: 6px 0; align-self: flex-start; }
+
+/* Recordings and «کارنامه» of a held event (Phase 3). */
+.online-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.online-links a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: 12px; background: var(--primary-lighter); color: var(--primary-darker); font-weight: 600; text-decoration: none; }
+.online-links span { min-width: 0; overflow-wrap: anywhere; }
+.online-links small { display: block; margin-top: 3px; font-size: 0.78rem; color: #666; }
 
 .online-status { flex: none; font-size: 0.72rem; font-weight: 600; border-radius: 10px; padding: 3px 9px; white-space: nowrap; }
 .online-status--live { background: #ef7e41; color: #fff; }

@@ -49,8 +49,14 @@ class OnlineEventQuerySet(models.QuerySet):
             return self.filter(~postponed, end_at__gt=now, start_at__lt=end_of_today)
         if tab == Tab.UPCOMING:
             return self.filter(postponed | Q(start_at__gte=end_of_today))
-        past_from = now - timedelta(days=settings.ONLINE_PAST_DAYS)
-        return self.filter(~postponed, end_at__lte=now, end_at__gt=past_from)
+        return self.ended_since(now - timedelta(days=settings.ONLINE_PAST_DAYS))
+
+    def ended_since(self, moment):
+        """Over, and not before ``moment``: the «گذشته» tab and the archive (Phase 3, D5)."""
+
+        return self.filter(
+            ~Q(status=OnlineEvent.Status.POSTPONED), end_at__lte=utc_now(), end_at__gt=to_utc(moment)
+        )
 
     def current_or_coming(self):
         """Today's and upcoming events, for the dashboard: not ended, or postponed."""
